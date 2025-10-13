@@ -1,0 +1,367 @@
+use crossterm::{
+    event::{self, Event, KeyCode, KeyEvent},
+    queue,
+    terminal::{Clear, ClearType},
+    style::{ResetColor, SetBackgroundColor, SetForegroundColor},
+};
+use rand::{rngs::StdRng, SeedableRng};
+use std::{
+    f32::consts::PI,
+    io::{self, Write},
+    time::Duration,
+};
+
+use crate::black_hole;
+use crate::game_state::GameState;
+use crate::layout::Layout;
+use crate::particle::Particle;
+use crate::theme::CONTENT_BG;
+use crate::ui;
+use crate::view::{MenuItem, View};
+
+pub struct App {
+    running: bool,
+    tick: u64,
+    menu_items: Vec<MenuItem>,
+    selected_index: usize,
+    particles: Vec<Particle>,
+    rng: StdRng,
+    pub game_state: GameState,
+    last_update_time: std::time::Instant,
+    session_start: std::time::Instant,
+}
+
+impl App {
+    pub fn new() -> Self {
+        let rng = StdRng::seed_from_u64(0x1D1E_B10C);
+        
+        let game_state = GameState::new();
+        
+        // Start with no visual particles
+        let particles = Vec::new();
+
+        let now = std::time::Instant::now();
+        
+        Self {
+            running: true,
+            tick: 0,
+            menu_items: vec![
+                MenuItem {
+                    label: "Black Hole Core",
+                    view: View::BlackHole,
+                },
+                MenuItem {
+                    label: "Research Lab",
+                    view: View::Research,
+                },
+                MenuItem {
+                    label: "Upgrades",
+                    view: View::Upgrades,
+                },
+                MenuItem {
+                    label: "Galaxy Map",
+                    view: View::GalaxyMap,
+                },
+            ],
+            selected_index: 0,
+            particles,
+            rng,
+            game_state,
+            last_update_time: now,
+            session_start: now,
+        }
+    }
+
+    pub fn run(&mut self) -> io::Result<()> {
+        while self.running {
+            self.render()?;
+            self.handle_input()?;
+            self.update();
+        }
+        Ok(())
+    }
+
+    fn render(&self) -> io::Result<()> {
+        let layout = Layout::compute(self)?;
+        let stdout = io::stdout();
+        let mut stdout = stdout.lock();
+
+        queue!(stdout, Clear(ClearType::All))?;
+
+        // Render UI components
+        let active_label = self.menu_items[self.selected_index].label;
+        let session_duration = self.session_start.elapsed();
+        ui::title::render_title(&mut stdout, &layout, active_label)?;
+        ui::sidebar::render_sidebar(&mut stdout, &layout, &self.menu_items, self.selected_index)?;
+        self.render_main_content(&mut stdout, &layout)?;
+        ui::status::render_status_bar(&mut stdout, &layout, self.tick, session_duration)?;
+
+        queue!(stdout, ResetColor)?;
+        stdout.flush()?;
+        Ok(())
+    }
+
+    fn render_main_content(
+        &self,
+        stdout: &mut std::io::StdoutLock<'_>,
+        layout: &Layout,
+    ) -> io::Result<()> {
+        self.fill_content_background(stdout, layout)?;
+
+        match self.current_view() {
+            View::BlackHole => black_hole::render_black_hole(
+                stdout,
+                layout,
+                &self.particles,
+                self.tick,
+                &self.game_state,
+            ),
+            View::Research => {
+                black_hole::render_placeholder(stdout, layout, "Research systems still calibrating.")
+            }
+            View::Upgrades => {
+                black_hole::render_placeholder(stdout, layout, "Upgrade bay coming soon.")
+            }
+            View::GalaxyMap => {
+                black_hole::render_placeholder(stdout, layout, "Galaxy map intel unavailable.")
+            }
+        }
+    }
+
+    fn fill_content_background(
+        &self,
+        stdout: &mut std::io::StdoutLock<'_>,
+        layout: &Layout,
+    ) -> io::Result<()> {
+        if layout.content_width == 0 {
+            return Ok(());
+        }
+
+        // Fill with space background
+        for y in layout.content_top..layout.status_row {
+            queue!(
+                stdout,
+                crossterm::cursor::MoveTo(layout.content_left-1, y),
+                SetBackgroundColor(CONTENT_BG),
+                SetForegroundColor(CONTENT_BG), // Ensure text color matches background
+                crossterm::style::Print(" ".repeat((layout.content_width as usize)+2)),
+                ResetColor
+            )?;
+        }
+
+        Ok(())
+    }
+
+    fn handle_input(&mut self) -> io::Result<()> {
+        if event::poll(Duration::from_millis(60))? {
+            if let Event::Key(KeyEvent { code, .. }) = event::read()? {
+                match code {
+                    KeyCode::Char('q') | KeyCode::Esc => self.running = false,
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        if self.selected_index == 0 {
+                            self.selected_index = self.menu_items.len() - 1;
+                        } else {
+                            self.selected_index -= 1;
+                        }
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        if self.selected_index + 1 < self.menu_items.len() {
+                            self.selected_index += 1;
+                        } else {
+                            self.selected_index = 0;
+                        }
+                    }
+                    KeyCode::Home => self.selected_index = 0,
+                    KeyCode::End => {
+                        if !self.menu_items.is_empty() {
+                            self.selected_index = self.menu_items.len() - 1;
+                        }
+                    }
+                    // Game interactions - buy particles by tier
+                    KeyCode::Char('1') => {
+                        if self.current_view() == View::BlackHole {
+                            if self.game_state.buy_particle(0) {
+                                self.sync_particle_count();
+                            }
+                        }
+                    }
+                    KeyCode::Char('2') => {
+                        if self.current_view() == View::BlackHole {
+                            if self.game_state.buy_particle(1) {
+                                self.sync_particle_count();
+                            }
+                        }
+                    }
+                    KeyCode::Char('3') => {
+                        if self.current_view() == View::BlackHole {
+                            if self.game_state.buy_particle(2) {
+                                self.sync_particle_count();
+                            }
+                        }
+                    }
+                    KeyCode::Char('4') => {
+                        if self.current_view() == View::BlackHole {
+                            if self.game_state.buy_particle(3) {
+                                self.sync_particle_count();
+                            }
+                        }
+                    }
+                    KeyCode::Char('5') => {
+                        if self.current_view() == View::BlackHole {
+                            if self.game_state.buy_particle(4) {
+                                self.sync_particle_count();
+                            }
+                        }
+                    }
+                    KeyCode::Char('6') => {
+                        if self.current_view() == View::BlackHole {
+                            if self.game_state.buy_particle(5) {
+                                self.sync_particle_count();
+                            }
+                        }
+                    }
+                    KeyCode::Char('7') => {
+                        if self.current_view() == View::BlackHole {
+                            if self.game_state.buy_particle(6) {
+                                self.sync_particle_count();
+                            }
+                        }
+                    }
+                    KeyCode::Char('8') => {
+                        if self.current_view() == View::BlackHole {
+                            if self.game_state.buy_particle(7) {
+                                self.sync_particle_count();
+                            }
+                        }
+                    }
+                    KeyCode::Char('b') | KeyCode::Char('B') => {
+                        // Upgrade black hole
+                        if self.current_view() == View::BlackHole {
+                            self.game_state.upgrade_blackhole();
+                        }
+                    }
+                    KeyCode::Char('c') | KeyCode::Char('C') => {
+                        // Manual click for energy
+                        if self.current_view() == View::BlackHole {
+                            use crate::game_state::BigNumber;
+                            self.game_state.add_energy(BigNumber::from_f64(1.0));
+                        }
+                    }
+                    KeyCode::Enter => {}
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn update(&mut self) {
+        self.tick = self.tick.wrapping_add(1);
+        
+        // Update time-based feeding system
+        let now = std::time::Instant::now();
+        let delta = now.duration_since(self.last_update_time).as_secs_f64();
+        self.last_update_time = now;
+        
+        self.game_state.update_feeding(delta);
+        
+        // Update particle simulation
+        let (min_radius, max_radius) = self.radius_bounds();
+
+        for particle in &mut self.particles {
+            // Update orbital position
+            particle.angle += particle.angular_velocity;
+            if particle.angle > 2.0 * PI {
+                particle.angle -= 2.0 * PI;
+            }
+
+            // Particles gradually spiral inward (accretion)
+            particle.radius *= 0.992;
+
+            // As particles get closer, they orbit faster (conservation of angular momentum)
+            particle.angular_velocity *= 1.002;
+
+            // Update brightness pulsing
+            particle.brightness = (particle.brightness + 0.05).min(1.0);
+
+            // Check if particle crossed event horizon
+            if particle.radius < min_radius {
+                // Respawn at outer edge with same tier
+                let tier = particle.tier;
+                *particle = Particle::random_with_tier(&mut self.rng, max_radius * 0.8, max_radius, tier);
+            } else if particle.radius > max_radius * 1.2 {
+                // Keep particles in bounds
+                particle.radius = max_radius;
+            }
+        }
+    }
+    
+    /// Synchronize visual particle count with owned particles (max 200)
+    /// Distributes particles across tiers proportionally
+    fn sync_particle_count(&mut self) {
+        let total = self.game_state.total_particles_owned();
+        let total_value = total.mantissa * 10_f64.powi(total.exponent);
+        let target_count = (total_value as usize).min(200);
+        
+        let (_min_radius, max_radius) = self.radius_bounds();
+        
+        // Calculate how many particles of each tier to show
+        let mut tier_counts = [0usize; 8];
+        if total_value > 0.0 {
+            for tier in 0..8 {
+                let tier_owned = self.game_state.get_tier_particles(tier);
+                let tier_value = tier_owned.mantissa * 10_f64.powi(tier_owned.exponent);
+                let proportion = tier_value / total_value;
+                tier_counts[tier] = (proportion * target_count as f64).round() as usize;
+            }
+        }
+        
+        // Rebuild particle list with correct tier distribution
+        self.particles.clear();
+        for tier in 0..8 {
+            for _ in 0..tier_counts[tier] {
+                self.particles.push(Particle::random_with_tier(&mut self.rng, max_radius * 0.8, max_radius, tier));
+            }
+        }
+    }
+
+    fn radius_bounds(&self) -> (f32, f32) {
+        Layout::compute(self)
+            .map(|layout| {
+                let base = layout.content_width.min(layout.content_height) as f32;
+                let max_radius = (base / 2.2).max(10.0);
+                // Event horizon is at ~18% of max radius, keep min at ~15% for safety
+                let min_radius = (max_radius * 0.15).max(5.0);
+                (min_radius, max_radius)
+            })
+            .unwrap_or((8.0, 50.0))
+    }
+
+    fn current_view(&self) -> View {
+        self.menu_items
+            .get(self.selected_index)
+            .map(|item| item.view)
+            .unwrap_or(View::BlackHole)
+    }
+
+    pub fn sidebar_width(&self, total_width: u16) -> u16 {
+        let mut width = if total_width <= 30 {
+            std::cmp::max(10, total_width / 2)
+        } else if total_width <= 50 {
+            16
+        } else if total_width <= 70 {
+            20
+        } else if total_width <= 100 {
+            24
+        } else {
+            28
+        };
+
+        let max_allowed = total_width.saturating_sub(20);
+        if max_allowed > 12 && width > max_allowed {
+            width = max_allowed;
+        }
+        width = width.min(total_width.saturating_sub(6));
+        width.max(10)
+    }
+}
