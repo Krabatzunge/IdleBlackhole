@@ -2,179 +2,7 @@
 /// Handles large numbers that can grow exponentially in idle games
 
 use std::fmt;
-
-/// Large number representation for idle game values
-/// Can represent numbers up to ~10^308 using f64
-#[derive(Clone, Copy, Debug)]
-pub struct BigNumber {
-    /// Mantissa (the significant digits)
-    pub mantissa: f64,
-    /// Exponent (power of 10)
-    pub exponent: i32,
-}
-
-impl BigNumber {
-    pub fn new(mantissa: f64, exponent: i32) -> Self {
-        let mut num = Self { mantissa, exponent };
-        num.normalize();
-        num
-    }
-
-    pub fn zero() -> Self {
-        Self {
-            mantissa: 0.0,
-            exponent: 0,
-        }
-    }
-
-    pub fn from_f64(value: f64) -> Self {
-        if value == 0.0 {
-            return Self::zero();
-        }
-
-        let exponent = value.abs().log10().floor() as i32;
-        let mantissa = value / 10_f64.powi(exponent);
-
-        Self::new(mantissa, exponent)
-    }
-
-    /// Normalize the number to keep mantissa between 1.0 and 10.0
-    fn normalize(&mut self) {
-        if self.mantissa == 0.0 {
-            self.exponent = 0;
-            return;
-        }
-
-        while self.mantissa.abs() >= 10.0 {
-            self.mantissa /= 10.0;
-            self.exponent += 1;
-        }
-
-        while self.mantissa.abs() < 1.0 && self.mantissa != 0.0 {
-            self.mantissa *= 10.0;
-            self.exponent -= 1;
-        }
-    }
-
-    pub fn add(&self, other: &BigNumber) -> BigNumber {
-        if self.mantissa == 0.0 {
-            return *other;
-        }
-        if other.mantissa == 0.0 {
-            return *self;
-        }
-
-        let exp_diff = self.exponent - other.exponent;
-
-        if exp_diff.abs() > 15 {
-            // If difference is too large, just return the larger number
-            if exp_diff > 0 {
-                *self
-            } else {
-                *other
-            }
-        } else {
-            // When adding, we align to the smaller exponent
-            let (mantissa, base_exponent) = if exp_diff >= 0 {
-                // self has larger exponent, align self to other's exponent
-                (self.mantissa * 10_f64.powi(exp_diff) + other.mantissa, other.exponent)
-            } else {
-                // other has larger exponent, align other to self's exponent
-                (self.mantissa + other.mantissa * 10_f64.powi(-exp_diff), self.exponent)
-            };
-            BigNumber::new(mantissa, base_exponent)
-        }
-    }
-
-    pub fn multiply(&self, other: &BigNumber) -> BigNumber {
-        BigNumber::new(
-            self.mantissa * other.mantissa,
-            self.exponent + other.exponent,
-        )
-    }
-
-    pub fn can_afford(&self, cost: &BigNumber) -> bool {
-        if self.exponent > cost.exponent {
-            true
-        } else if self.exponent < cost.exponent {
-            false
-        } else {
-            self.mantissa >= cost.mantissa
-        }
-    }
-
-    pub fn subtract(&self, other: &BigNumber) -> BigNumber {
-        if other.mantissa == 0.0 {
-            return *self;
-        }
-
-        let exp_diff = self.exponent - other.exponent;
-
-        if exp_diff > 15 {
-            return *self;
-        }
-
-        // When subtracting, align to the smaller exponent (same as addition)
-        let (mantissa, base_exponent) = if exp_diff >= 0 {
-            // self has larger exponent, align self to other's exponent
-            (self.mantissa * 10_f64.powi(exp_diff) - other.mantissa, other.exponent)
-        } else {
-            // other has larger exponent, align other to self's exponent
-            (self.mantissa - other.mantissa * 10_f64.powi(-exp_diff), self.exponent)
-        };
-
-        let mut result = BigNumber::new(mantissa, base_exponent);
-        if result.mantissa < 0.0 {
-            result = BigNumber::zero();
-        }
-        result
-    }
-}
-
-impl fmt::Display for BigNumber {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.mantissa == 0.0 {
-            return write!(f, "0");
-        }
-
-        if self.exponent < 6 {
-            // For small numbers, display normally
-            let value = self.mantissa * 10_f64.powi(self.exponent);
-            if self.exponent < 0 {
-                write!(f, "{:.2}", value)
-            } else {
-                write!(f, "{:.0}", value)
-            }
-        } else {
-            // For large numbers, use scientific notation with suffix
-            let suffixes = [
-                ("", 0),
-                ("K", 3),
-                ("M", 6),
-                ("B", 9),
-                ("T", 12),
-                ("Qa", 15),
-                ("Qi", 18),
-                ("Sx", 21),
-                ("Sp", 24),
-                ("Oc", 27),
-                ("No", 30),
-                ("Dc", 33),
-            ];
-
-            for i in (0..suffixes.len()).rev() {
-                if self.exponent >= suffixes[i].1 {
-                    let adjusted_mantissa =
-                        self.mantissa * 10_f64.powi(self.exponent - suffixes[i].1);
-                    return write!(f, "{:.2}{}", adjusted_mantissa, suffixes[i].0);
-                }
-            }
-
-            // For extremely large numbers, fall back to scientific notation
-            write!(f, "{:.2}e{}", self.mantissa, self.exponent)
-        }
-    }
-}
+use crate::state::{big_number::BigNumber, static_state::PARTICLE_TIERS};
 
 /// Particle tier definition
 #[derive(Clone, Copy, Debug)]
@@ -187,6 +15,7 @@ pub struct ParticleTier {
 /// Main game state
 pub struct GameState {
     pub energy: BigNumber,
+    pub matter: BigNumber,
     
     // Particles by tier (8 tiers)
     pub particles_tier1: BigNumber,
@@ -214,6 +43,7 @@ impl GameState {
     pub fn new() -> Self {
         Self {
             energy: BigNumber::from_f64(10.0), // Start with enough for first particle
+            matter: BigNumber::zero(),
             particles_tier1: BigNumber::zero(),
             particles_tier2: BigNumber::zero(),
             particles_tier3: BigNumber::zero(),
@@ -223,22 +53,17 @@ impl GameState {
             particles_tier7: BigNumber::zero(),
             particles_tier8: BigNumber::zero(),
             feeding_timer: 0.0,
-            feeding_interval: 2.0, // Feed every 2 seconds
-            tiers: [
-                ParticleTier { base_cost: 10.0, energy_per_feed: 1.0, cost_multiplier: 1.25 },
-                ParticleTier { base_cost: 25.0, energy_per_feed: 5.0, cost_multiplier: 1.25 },
-                ParticleTier { base_cost: 100.0, energy_per_feed: 20.0, cost_multiplier: 1.25 },
-                ParticleTier { base_cost: 500.0, energy_per_feed: 100.0, cost_multiplier: 1.25 },
-                ParticleTier { base_cost: 2500.0, energy_per_feed: 500.0, cost_multiplier: 1.25 },
-                ParticleTier { base_cost: 10000.0, energy_per_feed: 1500.0, cost_multiplier: 1.25 },
-                ParticleTier { base_cost: 50000.0, energy_per_feed: 8500.0, cost_multiplier: 1.3 },
-                ParticleTier { base_cost: 250000.0, energy_per_feed: 60000.0, cost_multiplier: 1.5 },
-            ],
+            feeding_interval: 5.0, // Feed every 2 seconds
+            tiers: PARTICLE_TIERS,
             blackhole_level: 0,
             blackhole_multiplier: 1.0,
         }
     }
-    
+
+    pub fn get_particles_tiers(&self) -> [ParticleTier; 8] {
+        self.tiers
+    }
+
     /// Get total particles owned across all tiers
     pub fn total_particles_owned(&self) -> BigNumber {
         self.particles_tier1
@@ -315,7 +140,7 @@ impl GameState {
         
         // Calculate requirement: similar to cost scaling, starting at 1 for tier 2
         let base_requirement = 1.0;
-        let requirement_multiplier = 3.75_f64.powi((tier - 1) as i32);
+        let requirement_multiplier = 3.25_f64.powi((tier - 1) as i32);
         BigNumber::from_f64((base_requirement * requirement_multiplier).ceil())
     }
     
@@ -424,6 +249,80 @@ impl GameState {
     /// Get feeding progress as a percentage (0.0 to 1.0)
     pub fn get_feeding_progress(&self) -> f64 {
         (self.feeding_timer / self.feeding_interval).min(1.0)
+    }
+    
+    /// Add matter directly
+    pub fn add_matter(&mut self, amount: BigNumber) {
+        self.matter = self.matter.add(&amount);
+    }
+    
+    /// Spend matter
+    pub fn spend_matter(&mut self, amount: &BigNumber) -> bool {
+        if self.matter.can_afford(amount) {
+            self.matter = self.matter.subtract(amount);
+            true
+        } else {
+            false
+        }
+    }
+    
+    /// Calculate how much matter can be collected based on current energy
+    /// Formula: energy threshold increases exponentially
+    pub fn calculate_matter_gain(&self) -> BigNumber {
+        let energy_value = self.energy.mantissa * 10_f64.powi(self.energy.exponent);
+        
+        if energy_value < 1_000_000.0 {
+            return BigNumber::zero();
+        }
+        
+        // Calculate how many matter points can be gained
+        // Using a diminishing returns formula: matter = floor(sqrt(energy / 500000))
+        let matter_count = (energy_value / 500_000.0).sqrt().floor();
+        
+        BigNumber::from_f64(matter_count.max(0.0))
+    }
+    
+    /// Check if player can collect matter (has at least 1M energy)
+    pub fn can_collect_matter(&self) -> bool {
+        let matter_gain = self.calculate_matter_gain();
+        matter_gain.mantissa >= 1.0
+    }
+    
+    /// Perform matter collection (prestige/reset)
+    /// - Gain matter based on energy
+    /// - Reset energy to 10
+    /// - Reset all particles to 0
+    /// - Keep black hole level and multiplier
+    /// - Keep matter and research progress
+    pub fn collect_matter(&mut self) -> BigNumber {
+        let matter_gain = self.calculate_matter_gain();
+        
+        if matter_gain.mantissa == 0.0 {
+            return BigNumber::zero();
+        }
+        
+        // Add the gained matter
+        self.add_matter(matter_gain);
+        
+        // Reset energy to starting value
+        self.energy = BigNumber::from_f64(10.0);
+        
+        // Reset all particles
+        self.particles_tier1 = BigNumber::zero();
+        self.particles_tier2 = BigNumber::zero();
+        self.particles_tier3 = BigNumber::zero();
+        self.particles_tier4 = BigNumber::zero();
+        self.particles_tier5 = BigNumber::zero();
+        self.particles_tier6 = BigNumber::zero();
+        self.particles_tier7 = BigNumber::zero();
+        self.particles_tier8 = BigNumber::zero();
+        
+        // Reset feeding timer
+        self.feeding_timer = 0.0;
+        
+        // Keep black hole upgrades and matter
+        
+        matter_gain
     }
 }
 

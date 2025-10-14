@@ -3,9 +3,10 @@ use std::collections::HashSet;
 use std::f32::consts::PI;
 use std::io::{self, StdoutLock};
 
-use crate::game_state::GameState;
+use crate::data::CurrencyType;
+use crate::state::{game_state::GameState, big_number::BigNumber};
 use crate::layout::Layout;
-use crate::particle::Particle;
+use crate::ui::blackhole::particle::Particle;
 use crate::theme::{
     CONTENT_BG, PLACEHOLDER_TEXT, SIDEBAR_HIGHLIGHT_BG, TITLE_ACCENT,
 };
@@ -369,6 +370,27 @@ fn render_game_ui(
         Print(&production_text),
         ResetColor
     )?;
+    
+    // Matter display - below energy, also centered
+    let matter_value = format!("{}", game_state.matter);
+    let matter_display = format!(" ◈ MATTER ▸ {}", matter_value);
+    let matter_x = layout.content_left + (layout.content_width.saturating_sub(matter_display.len() as u16) / 2);
+    let matter_icon = format!(" {} ", CurrencyType::Matter.icon());
+    
+    queue!(
+        stdout,
+        cursor::MoveTo(matter_x, start_y + 1),
+        SetBackgroundColor(CONTENT_BG),
+        SetForegroundColor(CurrencyType::Matter.color()),
+        Print(&matter_icon),
+        SetForegroundColor(Color::Rgb { r: 220, g: 200, b: 255 }),
+        Print("MATTER"),
+        SetForegroundColor(Color::Rgb { r: 150, g: 120, b: 200 }),
+        Print(" ▸ "),
+        SetForegroundColor(Color::Rgb { r: 240, g: 220, b: 255 }),
+        Print(&matter_value),
+        ResetColor
+    )?;
 
     // Tier colors and glyphs for all 8 tiers
     let tier_colors = [
@@ -385,7 +407,7 @@ fn render_game_ui(
     let tier_glyphs = ["·", "✦", "●", "★", "◆", "✧", "◉", "✦"];
     //let tier_energy = [1, 5, 20, 100, 500, 2500, 12500, 62500];
     
-    let button_start_y = start_y + 3;
+    let button_start_y = start_y + 4; // +1 for energy, +1 for matter, +2 spacing
     
     // Calculate button width - each button has fixed width for alignment
     let button_width = 35; // Fixed width for consistent grid
@@ -396,7 +418,7 @@ fn render_game_ui(
     let grid_start_x = layout.content_left + (layout.content_width.saturating_sub(total_grid_width as u16) / 2);
     
     // Render 8 tiers in 4 rows × 2 columns grid
-    for tier in 0..8 {
+    for tier in 0..game_state.get_particles_tiers().len() {
         let cost = game_state.get_tier_cost(tier);
         let owned = game_state.get_tier_particles(tier);
         let can_afford = game_state.can_buy_tier(tier);
@@ -429,7 +451,7 @@ fn render_game_ui(
         
         // Show requirement for tiers 2+ if not met
         let req_text = if tier > 0 && !requirement_met {
-            format!("Req: {} T{}", requirement.subtract(&game_state.get_tier_particles(tier - 1)), tier - 1)
+            format!("Req: {} T{}", requirement.subtract(&game_state.get_tier_particles(tier - 1)), tier)
         } else {
             String::new()
         };
@@ -554,6 +576,67 @@ fn render_game_ui(
             Print(&format!("x{:.1}  ", bh_mult)),
             SetForegroundColor(PLACEHOLDER_TEXT),
             Print(&format!("Cost: {} ", bh_cost)),
+            ResetColor
+        )?;
+    }
+    
+        // Matter collection button - centered below black hole upgrade button
+    let matter_button_y = upgrade_button_y + 2;
+    let matter_icon = '◈';
+    let matter_gain = game_state.calculate_matter_gain();
+    let can_collect_matter = game_state.can_collect_matter();
+    
+    // Calculate label width for centering
+    let matter_label = format!("COLLECT MATTER  {} +{} (Reset, keep {} {})", matter_icon, matter_gain, game_state.matter, matter_icon);
+    let matter_x = layout.content_left + (layout.content_width.saturating_sub((matter_label.len() + 5) as u16) / 2);
+    
+    if can_collect_matter {
+        queue!(
+            stdout,
+            cursor::MoveTo(matter_x, matter_button_y),
+            SetBackgroundColor(CONTENT_BG),
+            SetForegroundColor(TITLE_ACCENT),
+            Print("R "),
+            SetForegroundColor(SIDEBAR_HIGHLIGHT_BG),
+            Print(""),
+            SetBackgroundColor(SIDEBAR_HIGHLIGHT_BG),
+            SetForegroundColor(Color::Rgb { r: 255, g: 200, b: 100 }),
+            Print("● "),
+            SetForegroundColor(Color::Rgb { r: 255, g: 250, b: 220 }),
+            Print("COLLECT MATTER  "),
+            SetForegroundColor(Color::Rgb { r: 200, g: 160, b: 255 }),
+            Print(&format!("{} ", matter_icon)),
+            SetForegroundColor(Color::Rgb { r: 150, g: 255, b: 150 }),
+            Print(&format!("+{} ", matter_gain)),
+            SetForegroundColor(Color::Rgb { r: 180, g: 150, b: 200 }),
+            Print(&format!("(Reset, keep {} {})", game_state.matter, matter_icon)),
+            SetBackgroundColor(CONTENT_BG),
+            ResetColor,
+            SetForegroundColor(SIDEBAR_HIGHLIGHT_BG),
+            Print(""),
+            ResetColor
+        )?;
+    } else {
+        // Show requirement when not affordable
+        let energy_needed = BigNumber::from_f64(1_000_000.0);
+        let energy_display = if game_state.energy.can_afford(&energy_needed) {
+            format!("{} {}", matter_icon, matter_gain)
+        } else {
+            format!("Req: 1M Energy")
+        };
+        
+        queue!(
+            stdout,
+            cursor::MoveTo(matter_x, matter_button_y),
+            SetBackgroundColor(CONTENT_BG),
+            SetForegroundColor(PLACEHOLDER_TEXT),
+            Print("R "),
+            SetForegroundColor(Color::Rgb { r: 80, g: 70, b: 100 }),
+            Print(" ● "),
+            SetForegroundColor(Color::Rgb { r: 140, g: 130, b: 160 }),
+            Print("COLLECT MATTER  "),
+            SetForegroundColor(PLACEHOLDER_TEXT),
+            Print(&format!("{} ", energy_display)),
             ResetColor
         )?;
     }

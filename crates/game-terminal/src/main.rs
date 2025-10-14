@@ -1,11 +1,10 @@
 mod app;
-mod black_hole;
-mod game_state;
+mod data;
 mod layout;
-mod particle;
 mod theme;
 mod ui;
 mod view;
+mod state;
 
 use app::App;
 use crossterm::{
