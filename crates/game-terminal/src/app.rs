@@ -29,7 +29,7 @@ pub struct App {
     particles: Vec<Particle>,
     rng: StdRng,
     pub game_state: GameState,
-    pub research_tree: ResearchTree,
+    //pub research_tree: ResearchTree,
     pub research_view: ResearchTreeView,
     last_update_time: std::time::Instant,
     session_start: std::time::Instant,
@@ -40,10 +40,10 @@ impl App {
         let rng = StdRng::seed_from_u64(0x1D1E_B10C);
         
         let game_state = GameState::new();
-        let research_tree = crate::data::research::create_initial_research_tree();
+        //let research_tree = crate::data::research::create_initial_research_tree();
         
         let mut research_view = ResearchTreeView::new();
-        research_view.initialize(&research_tree);
+        research_view.initialize(&game_state.research_tree);
         
         // Start with no visual particles
         let particles = Vec::new();
@@ -75,7 +75,6 @@ impl App {
             particles,
             rng,
             game_state,
-            research_tree,
             research_view,
             last_update_time: now,
             session_start: now,
@@ -130,7 +129,7 @@ impl App {
                 ui::research::render_research_tree(
                     stdout,
                     layout,
-                    &self.research_tree,
+                    &self.game_state.research_tree,
                     &self.research_view,
                     &self.game_state,
                 )
@@ -196,26 +195,26 @@ impl App {
                     // Research Lab navigation - WASD
                     KeyCode::Char('w') | KeyCode::Char('W') => {
                         if self.current_view() == View::Research {
-                            self.research_view.move_selection(&self.research_tree, ui::research::Direction::Up);
-                            self.research_view.update_camera(&self.research_tree);
+                            self.research_view.move_selection(&self.game_state.research_tree, ui::research::Direction::Up);
+                            self.research_view.update_camera(&self.game_state.research_tree);
                         }
                     }
                     KeyCode::Char('a') | KeyCode::Char('A') => {
                         if self.current_view() == View::Research {
-                            self.research_view.move_selection(&self.research_tree, ui::research::Direction::Left);
-                            self.research_view.update_camera(&self.research_tree);
+                            self.research_view.move_selection(&self.game_state.research_tree, ui::research::Direction::Left);
+                            self.research_view.update_camera(&self.game_state.research_tree);
                         }
                     }
                     KeyCode::Char('s') | KeyCode::Char('S') => {
                         if self.current_view() == View::Research {
-                            self.research_view.move_selection(&self.research_tree, ui::research::Direction::Down);
-                            self.research_view.update_camera(&self.research_tree);
+                            self.research_view.move_selection(&self.game_state.research_tree, ui::research::Direction::Down);
+                            self.research_view.update_camera(&self.game_state.research_tree);
                         }
                     }
                     KeyCode::Char('d') | KeyCode::Char('D') => {
                         if self.current_view() == View::Research {
-                            self.research_view.move_selection(&self.research_tree, ui::research::Direction::Right);
-                            self.research_view.update_camera(&self.research_tree);
+                            self.research_view.move_selection(&self.game_state.research_tree, ui::research::Direction::Right);
+                            self.research_view.update_camera(&self.game_state.research_tree);
                         }
                     }
                     // Game interactions - buy particles by tier
@@ -302,30 +301,33 @@ impl App {
                         // Purchase research node
                         if self.current_view() == View::Research {
                             if let Some(selected_id) = &self.research_view.selected_node_id.clone() {
-                                if let Some(node) = self.research_tree.get_node(selected_id) {
+                                if let Some(node) = self.game_state.research_tree.get_node(selected_id) {
                                     // Check if we can unlock
-                                    if !node.unlocked && self.research_tree.can_unlock_node(selected_id) {
-                                        let can_afford = match node.currency {
+                                    if !node.unlocked && self.game_state.research_tree.can_unlock_node(selected_id) {
+                                        let node_cost = node.cost.clone();
+                                        let node_currency = node.currency;
+                                        
+                                        let can_afford = match node_currency {
                                             crate::data::currency::CurrencyType::Energy => {
-                                                self.game_state.energy.can_afford(&node.cost)
+                                                self.game_state.energy.can_afford(&node_cost)
                                             }
                                             crate::data::currency::CurrencyType::Matter => {
-                                                self.game_state.matter.can_afford(&node.cost)
+                                                self.game_state.matter.can_afford(&node_cost)
                                             }
                                         };
                                         
                                         if can_afford {
                                             // Spend currency
-                                            match node.currency {
+                                            match node_currency {
                                                 crate::data::currency::CurrencyType::Energy => {
-                                                    self.game_state.energy = self.game_state.energy.subtract(&node.cost);
+                                                    self.game_state.energy = self.game_state.energy.subtract(&node_cost);
                                                 }
                                                 crate::data::currency::CurrencyType::Matter => {
-                                                    self.game_state.spend_matter(&node.cost);
+                                                    self.game_state.spend_matter(&node_cost);
                                                 }
                                             }
                                             // Unlock the node
-                                            self.research_tree.unlock_node(selected_id);
+                                            self.game_state.research_tree.unlock_node(selected_id);
                                         }
                                     }
                                 }

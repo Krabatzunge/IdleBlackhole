@@ -35,6 +35,35 @@ impl BigNumber {
         Self::new(mantissa, exponent)
     }
 
+    pub const fn from_f64_const(value: f64) -> Self {
+        if value == 0.0 {
+            return Self {
+                mantissa: 0.0,
+                exponent: 0,
+            };
+        }
+
+        // Manual log10 approximation for const fn
+        let mut abs_value = if value < 0.0 { -value } else { value };
+        let mut exponent = 0i32;
+
+        // Scale up if needed
+        while abs_value < 1.0 {
+            abs_value *= 10.0;
+            exponent -= 1;
+        }
+
+        // Scale down if needed
+        while abs_value >= 10.0 {
+            abs_value /= 10.0;
+            exponent += 1;
+        }
+
+        let mantissa = if value < 0.0 { -abs_value } else { abs_value };
+
+        Self { mantissa, exponent }
+    }
+
     /// Normalize the number to keep mantissa between 1.0 and 10.0
     fn normalize(&mut self) {
         if self.mantissa == 0.0 {

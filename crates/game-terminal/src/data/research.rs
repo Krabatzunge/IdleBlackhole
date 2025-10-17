@@ -1,6 +1,7 @@
 /// Research tree system for technology upgrades
 use crate::data::currency::CurrencyType;
 use crate::state::big_number::BigNumber;
+use crate::state::static_state::{DEFY_RELATIVITY_CHANGE, EINSTEIN_WHO_CHANGE, RELATIVITY_EQUATION_CHANGE};
 use crossterm::style::Color;
 
 /// Icon pattern for visual representation (5x2 pixel grid)
@@ -120,6 +121,14 @@ impl ResearchTree {
         }
         false
     }
+
+    /// Check if a research node is unlocked
+    pub fn is_unlocked(&self, id: &str) -> bool {
+        if let Some(node) = self.nodes.get(id) {
+            return node.unlocked;
+        }
+        false
+    }
     
     /// Check if all prerequisites for a node are met
     pub fn can_unlock_node(&self, id: &str) -> bool {
@@ -197,7 +206,7 @@ pub mod icons {
         ]
     }
     
-    pub fn atom() -> IconPattern {
+    pub fn defy_relativity() -> IconPattern {
         let color = Color::Rgb { r: 150, g: 100, b: 255 };
         [
             [None, Some(color), Some(color), Some(color), None],
@@ -221,11 +230,11 @@ pub mod icons {
         ]
     }
     
-    pub fn star() -> IconPattern {
+    pub fn stable_matter_3() -> IconPattern {
         let color = Color::Rgb { r: 255, g: 220, b: 100 };
         [
-            [None, Some(color), Some(color), Some(color), None],
-            [Some(color), Some(color), Some(color), Some(color), Some(color)],
+            [Some(color), None, Some(color), None, Some(color)],
+            [Some(color), None, Some(color), None, Some(color)],
         ]
     }
     
@@ -233,6 +242,14 @@ pub mod icons {
         let color = Color::Rgb { r: 80, g: 80, b: 120 };
         [
             [None, Some(color), Some(color), Some(color), None],
+            [Some(color), None, None, None, Some(color)],
+        ]
+    }
+
+    pub fn ultimate_matter() -> IconPattern {
+        let color = Color::Rgb { r: 255, g: 100, b: 200 };
+        [
+            [Some(color), None, None, None, Some(color)],
             [Some(color), None, None, None, Some(color)],
         ]
     }
@@ -246,39 +263,60 @@ pub fn create_initial_research_tree() -> ResearchTree {
     let mut first_conversion = ResearchNode::new(
         "first_conversion",
         "The First Conversion",
-        "Convert your first matter into energy. Unlocks matter conversion.",
+        "Convert your first energy into matter. Unlocks matter conversion.",
         icons::first_conversion(),
-        100000.0,
+        10000.0,
         CurrencyType::Energy,
         (0, 0),
     );
     first_conversion.add_child("stable_matter_1");
-    first_conversion.add_child("energy_from_matter");
+    first_conversion.add_child("defy_relativity");
     
-    // Row 1 - Tier 1 upgrades
+    // Relativity Tree
+    let mut defy_relativity = ResearchNode::new(
+        "defy_relativity",
+        "Defy Relativity",
+        format!("Highly condense matter. Energy tick interval {}s", DEFY_RELATIVITY_CHANGE),
+        icons::defy_relativity(),
+        15.0,
+        CurrencyType::Matter,
+        (1, 1),
+    );
+    defy_relativity.add_child("relativity_equation");
+    
+    let mut relativity_equation = ResearchNode::new(
+        "relativity_equation",
+        "4e=mc²",
+        format!("Further improve energy-matter conversion. Energy tick interval {}s", RELATIVITY_EQUATION_CHANGE),
+        icons::circle_filled(),
+        750.0,
+        CurrencyType::Matter,
+        (1, 2),
+    );
+    relativity_equation.add_child("einstein_who");
+    
+    let einstein_who = ResearchNode::new(
+        "einstein_who",
+        "Einstein Who?",
+        format!("Master energy-matter manipulation. Energy tick interval {}s", EINSTEIN_WHO_CHANGE),
+        icons::circle(),
+        3000.0,
+        CurrencyType::Matter,
+        (1, 3),
+    );
+
+    // Stable Matter Tree
     let mut stable_matter_1 = ResearchNode::new(
         "stable_matter_1",
         "Stable Matter I",
-        "Matter became more stable. Unlock Tier 5 particles.",
+        "Matter becomes more stable. Unlock Tier 5 particles.",
         icons::stable_matter_1(),
         1.0,
         CurrencyType::Matter,
         (0, 1),
     );
     stable_matter_1.add_child("stable_matter_2");
-    
-    let mut energy_from_matter = ResearchNode::new(
-        "energy_from_matter",
-        "Matter-Energy Conversion",
-        "Convert matter into energy. Unlock new particle tier bonus.",
-        icons::atom(),
-        150.0,
-        CurrencyType::Matter,
-        (1, 1),
-    );
-    energy_from_matter.add_child("advanced_conversion");
-    
-    // Row 2 - Tier 2 upgrades
+
     let mut stable_matter_2 = ResearchNode::new(
         "stable_matter_2",
         "Stable Matter II",
@@ -288,48 +326,38 @@ pub fn create_initial_research_tree() -> ResearchTree {
         CurrencyType::Matter,
         (0, 2),
     );
-    stable_matter_2.add_child("ultimate_matter");
-    
-    let mut advanced_conversion = ResearchNode::new(
-        "advanced_conversion",
-        "Advanced Conversion",
-        "Improve matter-energy efficiency. Black hole multiplier +0.1",
-        icons::circle_filled(),
-        750.0,
-        CurrencyType::Matter,
-        (1, 2),
-    );
-    advanced_conversion.add_child("singularity_research");
-    
-    // Row 3 - Advanced technologies
-    let ultimate_matter = ResearchNode::new(
-        "ultimate_matter",
-        "Quantum Matter Synthesis",
-        "Master dark matter manipulation. +5 Matter/s, unlock Tier 8 particles",
-        icons::star(),
-        2000.0,
+    stable_matter_2.add_child("stable_matter_3");
+
+    let mut stable_matter_3 = ResearchNode::new(
+        "stable_matter_3",
+        "Stable Matter III",
+        "Achieve perfect matter stability. Unlock Tier 7 particles",
+        icons::stable_matter_3(),
+        100.0,
         CurrencyType::Matter,
         (0, 3),
     );
-    
-    let singularity_research = ResearchNode::new(
-        "singularity_research",
-        "Singularity Studies",
-        "Unlock the secrets of black holes. All production +25%",
-        icons::circle(),
-        3000.0,
+    stable_matter_3.add_child("ultimate_matter");
+
+    let ultimate_matter = ResearchNode::new(
+        "ultimate_matter",
+        "Quantum Matter Synthesis",
+        "Master dark matter manipulation. Unlocks Tier 8 particles",
+        icons::ultimate_matter(),
+        1000.0,
         CurrencyType::Matter,
-        (1, 3),
+        (0, 4),
     );
     
     // Add all nodes to tree
     tree.add_node(first_conversion);
     tree.add_node(stable_matter_1);
-    tree.add_node(energy_from_matter);
+    tree.add_node(defy_relativity);
     tree.add_node(stable_matter_2);
-    tree.add_node(advanced_conversion);
+    tree.add_node(relativity_equation);
+    tree.add_node(stable_matter_3);
     tree.add_node(ultimate_matter);
-    tree.add_node(singularity_research);
+    tree.add_node(einstein_who);
     
     // Mark root node
     tree.add_root("first_conversion");

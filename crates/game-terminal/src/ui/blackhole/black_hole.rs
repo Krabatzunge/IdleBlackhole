@@ -3,7 +3,9 @@ use std::collections::HashSet;
 use std::f32::consts::PI;
 use std::io::{self, StdoutLock};
 
+use crate::data::particle::PARTICLE_TIERS;
 use crate::data::CurrencyType;
+use crate::state::static_state::ENERGY_TO_MATTER_COST;
 use crate::state::{game_state::GameState, big_number::BigNumber};
 use crate::layout::Layout;
 use crate::ui::blackhole::particle::Particle;
@@ -346,7 +348,7 @@ fn render_game_ui(
     // Energy display - styled like the title bar and CENTERED
     let energy_value = format!("{}", game_state.energy);
     let energy_per_interval = game_state.get_energy_per_interval();
-    let production_text = format!("+{}/{}s", energy_per_interval as i64, game_state.feeding_interval as i64);
+    let production_text = format!("+{}/{}s", energy_per_interval as i64, game_state.get_feeding_interval() as i64);
     
     // Calculate total width for centering
     let energy_display = format!(" ◉ ENERGY ▸ {}  {}", energy_value, production_text);
@@ -418,43 +420,34 @@ fn render_game_ui(
     let grid_start_x = layout.content_left + (layout.content_width.saturating_sub(total_grid_width as u16) / 2);
     
     // Render 8 tiers in 4 rows × 2 columns grid
-    for tier in 0..game_state.get_particles_tiers().len() {
-        let cost = game_state.get_tier_cost(tier);
-        let owned = game_state.get_tier_particles(tier);
-        let can_afford = game_state.can_buy_tier(tier);
-        let t_energy = game_state.get_tier_energy(tier);
-        let requirement = game_state.get_tier_requirement(tier);
-        
-        // Check if requirement is met (for tiers 2+)
-        let requirement_met = if tier > 0 {
-            let prev_owned = game_state.get_tier_particles(tier - 1);
-            prev_owned.can_afford(&requirement)
-        } else {
-            true // Tier 1 has no requirement
-        };
+    for (tier_index, &tier) in PARTICLE_TIERS.iter().enumerate() {
+        let owned = game_state.get_tier_particles(tier_index);
+        let cost = tier.get_cost(owned);
+        let requirement_met = tier.are_requirements_met(game_state);
+        let unlocked = tier.is_unlocked(game_state);
+        let can_afford = game_state.energy.can_afford(&cost) && requirement_met && unlocked;
+        let t_energy = tier.energy_per_feed;
         
         // Calculate row and column
-        let row = tier / 2;
-        let col = tier % 2;
+        let row = tier_index / 2;
+        let col = tier_index % 2;
         
         let button_x = grid_start_x + (col as u16 * (button_width as u16 + gap as u16));
         let button_y = button_start_y + (row as u16 * 2);
         
         // Key number indicator
-        let key_label = format!("{}", tier + 1);
+        let key_label = format!("{}", tier_index + 1);
         
         // Build button content with proper spacing
-        let tier_label = format!("T{}", tier + 1);
+        let tier_label = format!("T{}", tier_index + 1);
         let cost_text = format!("{}", cost);
         let energy_text = format!("+{}", t_energy);
         let owned_text = format!("{}", owned);
         
-        // Show requirement for tiers 2+ if not met
-        let req_text = if tier > 0 && !requirement_met {
-            format!("Req: {} T{}", requirement.subtract(&game_state.get_tier_particles(tier - 1)), tier)
-        } else {
-            String::new()
-        };
+        // Show requirement for tiers if not met
+        let req_text = tier.get_requirement_text(game_state);
+        // Show "LOCKED" if not unlocked
+        let lock_text = tier.get_lock_text(game_state);
         
         if can_afford {
             // Affordable - styled like selected sidebar item with HIGH CONTRAST
@@ -468,13 +461,13 @@ fn render_game_ui(
                 SetForegroundColor(SIDEBAR_HIGHLIGHT_BG),
                 Print(""),
                 SetBackgroundColor(SIDEBAR_HIGHLIGHT_BG),
-                SetForegroundColor(tier_colors[tier]),
-                Print(&format!("{} ", tier_glyphs[tier])),
+                SetForegroundColor(tier.color),
+                Print(&format!("{} ", tier.glyph)),
                 SetForegroundColor(Color::Rgb { r: 255, g: 250, b: 220 }),
                 Print(&format!("{:<4}", tier_label)),
                 SetForegroundColor(Color::Rgb { r: 220, g: 220, b: 240 }),
                 Print(&format!(" {:>6}", cost_text)),
-                SetForegroundColor(tier_colors[tier]),
+                SetForegroundColor(tier.color),
                 Print(&format!(" {:>7}", energy_text)),
                 SetForegroundColor(Color::Rgb { r: 200, g: 240, b: 255 }),
                 Print(&format!(" {:>3}", owned_text)),
@@ -493,12 +486,21 @@ fn render_game_ui(
                 Print(&key_label),
                 Print(" "),
                 SetForegroundColor(Color::Rgb { r: 60, g: 70, b: 100 }),
-                Print(&format!(" {} ", tier_glyphs[tier])),
+                Print(&format!(" {} ", tier.glyph)),
                 SetForegroundColor(Color::Rgb { r: 140, g: 160, b: 200 }),
                 Print(&format!("{:<4}", tier_label)),
             )?;
             
-            if !req_text.is_empty() {
+            if !lock_text.is_empty() {
+                // Show "LOCKED" in red
+                queue!(
+                    stdout,
+                    SetForegroundColor(Color::Rgb { r: 255, g: 100, b: 100 }),
+                    Print(&format!(" {:<12}", lock_text)),
+                    Print(" "),
+                    ResetColor
+                )?;
+            } else if !req_text.is_empty() {
                 // Show requirement in red
                 queue!(
                     stdout,
@@ -584,7 +586,8 @@ fn render_game_ui(
     let matter_button_y = upgrade_button_y + 2;
     let matter_icon = '◈';
     let matter_gain = game_state.calculate_matter_gain();
-    let can_collect_matter = game_state.can_collect_matter();
+    let matter_collection_unlocked = game_state.research_tree.is_unlocked("first_conversion");
+    let can_collect_matter = game_state.can_collect_matter() && matter_collection_unlocked;
     
     // Calculate label width for centering
     let matter_label = format!("COLLECT MATTER  {} +{} (Reset, keep {} {})", matter_icon, matter_gain, game_state.matter, matter_icon);
@@ -616,15 +619,25 @@ fn render_game_ui(
             Print(""),
             ResetColor
         )?;
+    } else if !matter_collection_unlocked {
+        queue!(
+            stdout,
+            cursor::MoveTo(matter_x, matter_button_y),
+            SetBackgroundColor(CONTENT_BG),
+            SetForegroundColor(PLACEHOLDER_TEXT),
+            Print("R "),
+            SetForegroundColor(Color::Rgb { r: 80, g: 70, b: 100 }),
+            Print(" ● "),
+            SetForegroundColor(Color::Rgb { r: 140, g: 130, b: 160 }),
+            Print("COLLECT MATTER  "),
+            SetForegroundColor(Color::Rgb { r: 255, g: 100, b: 100 }),
+            Print("LOCKED (Research required) "),
+            ResetColor
+        )?;
     } else {
         // Show requirement when not affordable
-        let energy_needed = BigNumber::from_f64(1_000_000.0);
-        let energy_display = if game_state.energy.can_afford(&energy_needed) {
-            format!("{} {}", matter_icon, matter_gain)
-        } else {
-            format!("Req: 1M Energy")
-        };
-        
+        let energy_needed = BigNumber::from_f64(ENERGY_TO_MATTER_COST);
+        let energy_display = format!("Req: {} Energy", energy_needed);
         queue!(
             stdout,
             cursor::MoveTo(matter_x, matter_button_y),
