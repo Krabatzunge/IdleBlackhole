@@ -629,7 +629,7 @@ fn draw_tooltip(
     
     // Cost/Status row
     let status_text = if node.unlocked {
-        "✓ Unlocked".to_string()
+        " Unlocked".to_string()
     } else if can_afford {
         format!("Cost: {} {}  [Space] Buy", node.cost, currency_icon)
     } else {

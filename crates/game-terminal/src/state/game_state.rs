@@ -1,9 +1,8 @@
 use crate::{
-    data::{particle::PARTICLE_TIERS, ResearchTree},
-    state::{
+    data::{particle::PARTICLE_TIERS, ResearchTree}, state::{
         big_number::BigNumber,
         static_state::{DEFY_RELATIVITY_CHANGE, EINSTEIN_WHO_CHANGE, ENERGY_TO_MATTER_COST, ENERGY_TO_MATTER_SCALE, RELATIVITY_EQUATION_CHANGE, START_FEEDING_INTERVAL},
-    },
+    }
 };
 /// Game state management for Idle Blackhole
 /// Handles large numbers that can grow exponentially in idle games
@@ -39,7 +38,7 @@ pub struct GameState {
 impl GameState {
     pub fn new() -> Self {
         Self {
-            energy: BigNumber::from_f64(10.0), // Start with enough for first particle
+            energy: BigNumber::from_f64(1000000.0), // Start with enough for first particle
             matter: BigNumber::zero(),
             particles_tier1: BigNumber::zero(),
             particles_tier2: BigNumber::zero(),

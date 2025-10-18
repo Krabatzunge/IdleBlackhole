@@ -18,8 +18,10 @@ use crate::layout::Layout;
 use crate::ui::blackhole::particle::Particle;
 use crate::theme::CONTENT_BG;
 use crate::ui;
+use crate::ui::quit_dialog::render_quit_dialog;
 use crate::ui::research::ResearchTreeView;
 use crate::view::{MenuItem, View};
+use crate::discord_presence::DiscordState;
 
 pub struct App {
     running: bool,
@@ -33,6 +35,9 @@ pub struct App {
     pub research_view: ResearchTreeView,
     last_update_time: std::time::Instant,
     session_start: std::time::Instant,
+    discord: Option<DiscordState>,
+    last_discord_update: std::time::Instant,
+    show_quit_dialog: bool,
 }
 
 impl App {
@@ -45,6 +50,26 @@ impl App {
         let mut research_view = ResearchTreeView::new();
         research_view.initialize(&game_state.research_tree);
         
+        // Initialize Discord Rich Presence
+        let discord_client_id = "1428758738759848066";
+        let mut discord = DiscordState::new();
+        
+        // Try to connect and set initial presence
+        let discord_state = match discord.connect(discord_client_id) {
+            Ok(_) => {
+                // Set initial presence
+                let _ = discord.update_presence(
+                    "Spawning particles",
+                    "In the void"
+                );
+                Some(discord)
+            }
+            Err(_) => {
+                // Discord not available, continue without it
+                None
+            }
+        };
+
         // Start with no visual particles
         let particles = Vec::new();
 
@@ -78,6 +103,9 @@ impl App {
             research_view,
             last_update_time: now,
             session_start: now,
+            discord: discord_state,
+            last_discord_update: now,
+            show_quit_dialog: false,
         }
     }
 
@@ -87,6 +115,12 @@ impl App {
             self.handle_input()?;
             self.update();
         }
+        
+        // Cleanup Discord presence when exiting
+        if let Some(discord) = &mut self.discord {
+            let _ = discord.clear_presence();
+        }
+        
         Ok(())
     }
 
@@ -104,6 +138,11 @@ impl App {
         ui::sidebar::render_sidebar(&mut stdout, &layout, &self.menu_items, self.selected_index)?;
         self.render_main_content(&mut stdout, &layout)?;
         ui::status::render_status_bar(&mut stdout, &layout, self.tick, session_duration)?;
+
+        // Render quit confirmation dialog on top if showing
+        if self.show_quit_dialog {
+            render_quit_dialog(&mut stdout, &layout)?;
+        }
 
         queue!(stdout, ResetColor)?;
         stdout.flush()?;
@@ -170,8 +209,28 @@ impl App {
     fn handle_input(&mut self) -> io::Result<()> {
         if event::poll(Duration::from_millis(60))? {
             if let Event::Key(KeyEvent { code, .. }) = event::read()? {
+                // Handle quit dialog input separately
+                if self.show_quit_dialog {
+                    match code {
+                        KeyCode::Char('y') | KeyCode::Char('Y') => {
+                            // Confirm quit
+                            self.running = false;
+                        }
+                        KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                            // Cancel quit
+                            self.show_quit_dialog = false;
+                        }
+                        _ => {}
+                    }
+                    return Ok(());
+                }
+                
+                // Normal input handling
                 match code {
-                    KeyCode::Char('q') | KeyCode::Esc => self.running = false,
+                    KeyCode::Char('q') | KeyCode::Esc => {
+                        // Show quit confirmation dialog
+                        self.show_quit_dialog = true;
+                    }
                     KeyCode::Up | KeyCode::Char('k') => {
                         if self.selected_index == 0 {
                             self.selected_index = self.menu_items.len() - 1;
@@ -351,6 +410,18 @@ impl App {
         self.last_update_time = now;
         
         self.game_state.update_feeding(delta);
+        
+        // Update Discord Rich Presence every 2 seconds
+        if now.duration_since(self.last_discord_update).as_secs_f64() >= 2.0 {
+            self.last_discord_update = now;
+            if let Some(discord) = &mut self.discord {
+                let energy = format!("{}", self.game_state.energy);
+                let matter = format!("{}", self.game_state.matter);
+                let details = "Managing the black hole";
+                let state = format!("Energy: {} | Matter: {}", energy, matter);
+                let _ = discord.update_presence(details, &state);
+            }
+        }
         
         // Update particle simulation
         let (min_radius, max_radius) = self.radius_bounds();

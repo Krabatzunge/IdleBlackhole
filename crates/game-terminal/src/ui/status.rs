@@ -60,8 +60,8 @@ pub fn render_status_bar(
     };
     
     let current_time = chrono::Local::now().format("%H:%M").to_string();
-    let clock_icon = "";
-    let hourglass_icon = "⧗";
+    let clock_icon = "";
+    let hourglass_icon = "";
     let session_print = format!(" {} {}  ", hourglass_icon, duration_text);
     let time_print = format!("{} {} ", clock_icon, &current_time);
     

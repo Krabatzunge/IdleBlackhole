@@ -5,6 +5,7 @@ mod theme;
 mod ui;
 mod view;
 mod state;
+mod discord_presence;
 
 use app::App;
 use crossterm::{
