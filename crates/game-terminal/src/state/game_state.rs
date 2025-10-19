@@ -1,7 +1,7 @@
 use crate::{
     data::{particle::PARTICLE_TIERS, ResearchTree}, state::{
         big_number::BigNumber,
-        static_state::{DEFY_RELATIVITY_CHANGE, EINSTEIN_WHO_CHANGE, ENERGY_TO_MATTER_COST, ENERGY_TO_MATTER_SCALE, RELATIVITY_EQUATION_CHANGE, START_FEEDING_INTERVAL},
+        static_state::{DEFY_RELATIVITY_CHANGE, EINSTEIN_WHO_CHANGE, ENERGY_TO_MATTER_COST, ENERGY_TO_MATTER_SCALE, RELATIVITY_EQUATION_CHANGE, START_FEEDING_INTERVAL, WHITE_MATTER_ENERGY_THRESHOLD},
     }
 };
 /// Game state management for Idle Blackhole
@@ -143,14 +143,14 @@ impl GameState {
             return false;
         }
 
-        // Check previous tier requirement (tier 1 has no requirement)
-        if tier > 0 {
-            let previous_tier_particles = self.get_tier_particles(tier - 1);
-            let requirement = self.get_tier_requirement(tier);
+        // Check requirement
+        if !PARTICLE_TIERS[tier].are_requirements_met(self) {
+            return false;
+        }
 
-            if !previous_tier_particles.can_afford(&requirement) {
-                return false;
-            }
+        // Check if unlocked
+        if !PARTICLE_TIERS[tier].is_unlocked(self) {
+            return false;
         }
 
         true

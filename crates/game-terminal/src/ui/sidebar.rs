@@ -1,5 +1,6 @@
 use std::io;
 
+use crate::input::{ClickHandler, GameAction};
 use crate::layout::Layout;
 use crate::rendering::{draw_char, draw_rect, draw_string, FrameBuffer};
 use crate::theme::*;
@@ -9,6 +10,7 @@ use crossterm::style::Color;
 
 pub fn render_sidebar(
     buffer: &mut FrameBuffer,
+    click_handler: &mut ClickHandler,
     layout: &Layout,
     menu_items: &[MenuItem],
     selected_index: usize,
@@ -35,6 +37,15 @@ pub fn render_sidebar(
         }
 
         let available_width = layout.sidebar_width.saturating_sub(4) as usize;
+
+        // Register clickable region for this menu item (2 rows tall for better UX)
+        click_handler.register_click(
+            1,                          // x: start at sidebar edge
+            row,                        // y: menu item row
+            layout.sidebar_width - 1,   // width: full sidebar minus divider
+            2,                          // height: 2 rows (menu item + spacing)
+            GameAction::SelectMenuItem(idx),
+        );
 
         if idx == selected_index {
             // Selected item - highlighted with icon

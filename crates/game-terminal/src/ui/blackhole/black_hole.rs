@@ -2,19 +2,22 @@ use crossterm::style::Color;
 use std::collections::HashSet;
 use std::f32::consts::PI;
 use std::io;
+use std::ops::Mul;
 
 use crate::data::particle::PARTICLE_TIERS;
 use crate::data::CurrencyType;
+use crate::input::{ClickHandler, GameAction};
 use crate::layout::Layout;
 use crate::rendering::{draw_char, draw_rect, draw_string, FrameBuffer};
-use crate::state::static_state::ENERGY_TO_MATTER_COST;
+use crate::state::static_state::{ENERGY_TO_MATTER_COST, WHITE_MATTER_ENERGY_THRESHOLD};
 use crate::state::{big_number::BigNumber, game_state::GameState};
-use crate::theme::{CONTENT_BG, PLACEHOLDER_TEXT, SIDEBAR_HIGHLIGHT_BG, TITLE_ACCENT};
+use crate::theme::{CONTENT_BG, PLACEHOLDER_TEXT, SIDEBAR_HIGHLIGHT_BG, SIDEBAR_TEXT, TITLE_ACCENT};
 use crate::typo::{LEFT_ROUND_BORDER, RIGHT_ROUND_BORDER};
 use crate::ui::blackhole::particle::Particle;
 
 pub fn render_black_hole(
     buffer: &mut FrameBuffer,
+    click_handler: &mut ClickHandler,
     layout: &Layout,
     particles: &[Particle],
     tick: u64,
@@ -29,7 +32,7 @@ pub fn render_black_hole(
     let blackhole_top = layout.content_top + ui_height;
 
     // Render game stats UI at the top
-    render_game_ui(buffer, layout, game_state)?;
+    render_game_ui(buffer, click_handler, layout, game_state)?;
 
     let center_x = layout.content_left as f32 + (layout.content_width as f32 / 2.0);
     let center_y = blackhole_top as f32 + ((layout.content_height - ui_height) as f32 / 2.0);
@@ -46,24 +49,8 @@ pub fn render_black_hole(
 
     // Draw inner accretion disk glow layers
     let inner_glow_colors = [
-        (
-            max_radius * 0.26,
-            '▒',
-            Color::Rgb {
-                r: 80,
-                g: 60,
-                b: 100,
-            },
-        ),
-        (
-            max_radius * 0.30,
-            '░',
-            Color::Rgb {
-                r: 120,
-                g: 80,
-                b: 140,
-            },
-        ),
+        (max_radius * 0.26,'▒',Color::Rgb {r: 80, g: 60, b: 100}),
+        (max_radius * 0.30,'░',Color::Rgb {r: 120, g: 80, b: 140}),
     ];
 
     for (radius, glyph, color) in &inner_glow_colors {
@@ -115,7 +102,7 @@ pub fn render_black_hole(
             particle.glyph
         };
 
-        draw_char(buffer, draw_x as u16, draw_y as u16, display_glyph, particle.color, CONTENT_BG,);
+        draw_char(buffer, draw_x as u16, draw_y as u16, display_glyph, particle.color, CONTENT_BG);
     }
 
     // Add some "Hawking radiation" sparkles near event horizon
@@ -134,20 +121,12 @@ pub fn render_black_hole(
                 && draw_y < layout.content_bottom() as i32
             {
                 let sparkle_color = if tick % 6 < 3 {
-                    Color::Rgb {
-                        r: 150,
-                        g: 180,
-                        b: 255,
-                    }
+                    Color::Rgb {r: 150, g: 180, b: 255}
                 } else {
-                    Color::Rgb {
-                        r: 200,
-                        g: 200,
-                        b: 255,
-                    }
+                    Color::Rgb {r: 200, g: 200, b: 255}
                 };
 
-                draw_char(buffer, draw_x as u16, draw_y as u16, '·', sparkle_color, CONTENT_BG,);
+                draw_char(buffer, draw_x as u16, draw_y as u16, '·', sparkle_color, CONTENT_BG);
             }
         }
     }
@@ -216,16 +195,8 @@ pub fn render_placeholder(
             / 2,
     );
 
-    let decor_color = Color::Rgb {
-        r: 80,
-        g: 100,
-        b: 140,
-    };
-    let text_color = Color::Rgb {
-        r: 100,
-        g: 120,
-        b: 160,
-    };
+    let decor_color = Color::Rgb {r: 80, g: 100, b: 140};
+    let text_color = Color::Rgb {r: 100, g: 120, b: 160};
 
     // Top decoration
     if center_y > layout.content_top {
@@ -238,22 +209,8 @@ pub fn render_placeholder(
 
     // Main message
     draw_char(buffer, x, center_y, '[', text_color, CONTENT_BG);
-    draw_string(
-        buffer,
-        x + 1,
-        center_y,
-        &format!(" {} ", message),
-        text_color,
-        CONTENT_BG,
-    );
-    draw_char(
-        buffer,
-        x + 3 + message.len() as u16,
-        center_y,
-        ']',
-        text_color,
-        CONTENT_BG,
-    );
+    draw_string(buffer, x + 1, center_y, &format!(" {} ", message), text_color, CONTENT_BG);
+    draw_char(buffer, x + 3 + message.len() as u16, center_y, ']', text_color, CONTENT_BG);
 
     // Bottom decoration
     if center_y.saturating_add(1) < layout.status_row {
@@ -261,14 +218,7 @@ pub fn render_placeholder(
         let decor_x = layout
             .content_left
             .saturating_add(layout.content_width.saturating_sub(decor.len() as u16) / 2);
-        draw_string(
-            buffer,
-            decor_x,
-            center_y + 1,
-            decor,
-            decor_color,
-            CONTENT_BG,
-        );
+        draw_string(buffer, decor_x, center_y + 1, decor, decor_color, CONTENT_BG);
     }
 
     Ok(())
@@ -276,6 +226,7 @@ pub fn render_placeholder(
 
 fn render_game_ui(
     buffer: &mut FrameBuffer,
+    click_handler: &mut ClickHandler,
     layout: &Layout,
     game_state: &GameState,
 ) -> io::Result<()> {
@@ -308,74 +259,19 @@ fn render_game_ui(
     draw_string(buffer, current_x, start_y, " ◉ ", TITLE_ACCENT, CONTENT_BG);
     current_x += 3;
 
-    draw_string(
-        buffer,
-        current_x,
-        start_y,
-        "ENERGY",
-        Color::Rgb {
-            r: 220,
-            g: 230,
-            b: 255,
-        },
-        CONTENT_BG,
-    );
+    draw_string(buffer, current_x, start_y, "ENERGY", Color::Rgb { r: 220, g: 230, b: 255 }, CONTENT_BG);
     current_x += 6;
 
-    draw_string(
-        buffer,
-        current_x,
-        start_y,
-        " ▸ ",
-        Color::Rgb {
-            r: 150,
-            g: 120,
-            b: 200,
-        },
-        CONTENT_BG,
-    );
+    draw_string(buffer, current_x, start_y, " ▸ ", Color::Rgb { r: 150, g: 120, b: 200 }, CONTENT_BG);
     current_x += 3;
 
-    draw_string(
-        buffer,
-        current_x,
-        start_y,
-        &energy_value,
-        Color::Rgb {
-            r: 255,
-            g: 255,
-            b: 255,
-        },
-        CONTENT_BG,
-    );
+    draw_string(buffer, current_x, start_y, &energy_value, Color::Rgb { r: 255, g: 255, b: 255 }, CONTENT_BG);
     current_x += energy_value.len() as u16;
 
-    draw_string(
-        buffer,
-        current_x,
-        start_y,
-        "  ",
-        Color::Rgb {
-            r: 80,
-            g: 90,
-            b: 120,
-        },
-        CONTENT_BG,
-    );
+    draw_string(buffer, current_x, start_y, "  ", Color::Rgb { r: 80, g: 90, b: 120 }, CONTENT_BG);
     current_x += 2;
 
-    draw_string(
-        buffer,
-        current_x,
-        start_y,
-        &production_text,
-        Color::Rgb {
-            r: 120,
-            g: 220,
-            b: 255,
-        },
-        CONTENT_BG,
-    );
+    draw_string(buffer, current_x, start_y, &production_text, Color::Rgb { r: 120, g: 220, b: 255 }, CONTENT_BG);
 
     // Matter display - below energy, also centered
     let matter_value = format!("{}", game_state.matter);
@@ -390,56 +286,16 @@ fn render_game_ui(
     // Draw matter display with multiple colored segments
     let mut current_x = matter_x;
 
-    draw_string(
-        buffer,
-        current_x,
-        start_y + 1,
-        &matter_icon,
-        CurrencyType::Matter.color(),
-        CONTENT_BG,
-    );
+    draw_string(buffer, current_x, start_y + 1, &matter_icon, CurrencyType::Matter.color(), CONTENT_BG,);
     current_x += matter_icon.len() as u16;
 
-    draw_string(
-        buffer,
-        current_x,
-        start_y + 1,
-        "MATTER",
-        Color::Rgb {
-            r: 220,
-            g: 200,
-            b: 255,
-        },
-        CONTENT_BG,
-    );
+    draw_string(buffer, current_x, start_y + 1, "MATTER", Color::Rgb { r: 220, g: 200, b: 255 }, CONTENT_BG,);
     current_x += 6;
 
-    draw_string(
-        buffer,
-        current_x,
-        start_y + 1,
-        " ▸ ",
-        Color::Rgb {
-            r: 150,
-            g: 120,
-            b: 200,
-        },
-        CONTENT_BG,
-    );
+    draw_string(buffer, current_x, start_y + 1, " ▸ ", Color::Rgb { r: 150, g: 120, b: 200 }, CONTENT_BG,);
     current_x += 3;
 
-    draw_string(
-        buffer,
-        current_x,
-        start_y + 1,
-        &matter_value,
-        Color::Rgb {
-            r: 240,
-            g: 220,
-            b: 255,
-        },
-        CONTENT_BG,
-    );
+    draw_string(buffer, current_x, start_y + 1, &matter_value, Color::Rgb { r: 240, g: 220, b: 255 }, CONTENT_BG);
 
     let button_start_y = start_y + 4; // +1 for energy, +1 for matter, +2 spacing
 
@@ -459,7 +315,7 @@ fn render_game_ui(
         let requirement_met = tier.are_requirements_met(game_state);
         let unlocked = tier.is_unlocked(game_state);
         let can_afford = game_state.energy.can_afford(&cost) && requirement_met && unlocked;
-        let t_energy = tier.energy_per_feed;
+        let t_energy = tier.energy_per_feed * game_state.blackhole_multiplier;
 
         // Calculate row and column
         let row = tier_index / 2;
@@ -467,6 +323,15 @@ fn render_game_ui(
 
         let button_x = grid_start_x + (col as u16 * (button_width as u16 + gap as u16));
         let button_y = button_start_y + (row as u16 * 2);
+
+        // Register click handler for this particle tier button
+        click_handler.register_click(
+            button_x,
+            button_y,
+            button_width as u16,
+            1, // height: 1 row
+            GameAction::BuyParticle(tier_index),
+        );
 
         // Key number indicator
         let key_label = format!("{}", tier_index + 1);
@@ -486,99 +351,31 @@ fn render_game_ui(
             // Affordable - styled like selected sidebar item with HIGH CONTRAST
             let mut current_x = button_x;
 
-            draw_string(
-                buffer,
-                current_x,
-                button_y,
-                &key_label,
-                TITLE_ACCENT,
-                CONTENT_BG,
-            );
+            draw_string(buffer, current_x, button_y, &key_label, TITLE_ACCENT, CONTENT_BG);
             current_x += key_label.len() as u16;
 
             draw_string(buffer, current_x, button_y, " ", TITLE_ACCENT, CONTENT_BG);
             current_x += 1;
 
-            draw_string(
-                buffer,
-                current_x,
-                button_y,
-                LEFT_ROUND_BORDER,
-                SIDEBAR_HIGHLIGHT_BG,
-                CONTENT_BG,
-            );
+            draw_string(buffer, current_x, button_y, LEFT_ROUND_BORDER, SIDEBAR_HIGHLIGHT_BG, CONTENT_BG);
             current_x += 1;
 
-            draw_string(
-                buffer,
-                current_x,
-                button_y,
-                &format!("{} ", tier.glyph),
-                tier.color,
-                SIDEBAR_HIGHLIGHT_BG,
-            );
+            draw_string(buffer, current_x, button_y, &format!("{} ", tier.glyph), tier.color, SIDEBAR_HIGHLIGHT_BG);
             current_x += 2;
 
-            draw_string(
-                buffer,
-                current_x,
-                button_y,
-                &format!("{:<4}", tier_label),
-                Color::Rgb {
-                    r: 255,
-                    g: 250,
-                    b: 220,
-                },
-                SIDEBAR_HIGHLIGHT_BG,
-            );
+            draw_string(buffer, current_x, button_y, &format!("{:<4}", tier_label), Color::Rgb { r: 255, g: 250, b: 220 }, SIDEBAR_HIGHLIGHT_BG);
             current_x += 4;
 
-            draw_string(
-                buffer,
-                current_x,
-                button_y,
-                &format!(" {:>6}", cost_text),
-                Color::Rgb {
-                    r: 220,
-                    g: 220,
-                    b: 240,
-                },
-                SIDEBAR_HIGHLIGHT_BG,
-            );
+            draw_string(buffer, current_x, button_y, &format!(" {:>6}", cost_text), Color::Rgb { r: 220, g: 220, b: 240 }, SIDEBAR_HIGHLIGHT_BG);
             current_x += 7;
 
-            draw_string(
-                buffer,
-                current_x,
-                button_y,
-                &format!(" {:>7}", energy_text),
-                tier.color,
-                SIDEBAR_HIGHLIGHT_BG,
-            );
+            draw_string(buffer, current_x, button_y, &format!(" {:>7}", energy_text), tier.color, SIDEBAR_HIGHLIGHT_BG);
             current_x += 8;
 
-            draw_string(
-                buffer,
-                current_x,
-                button_y,
-                &format!(" {:>3}", owned_text),
-                Color::Rgb {
-                    r: 200,
-                    g: 240,
-                    b: 255,
-                },
-                SIDEBAR_HIGHLIGHT_BG,
-            );
+            draw_string(buffer, current_x, button_y, &format!(" {:>3}", owned_text), Color::Rgb { r: 200, g: 240, b: 255 }, SIDEBAR_HIGHLIGHT_BG);
             current_x += 4;
 
-            draw_string(
-                buffer,
-                current_x,
-                button_y,
-                RIGHT_ROUND_BORDER,
-                SIDEBAR_HIGHLIGHT_BG,
-                CONTENT_BG,
-            );
+            draw_string(buffer, current_x, button_y, RIGHT_ROUND_BORDER, SIDEBAR_HIGHLIGHT_BG, CONTENT_BG);
         } else {
             // Not affordable - dimmed with better contrast
             let mut current_x = button_x;
@@ -589,124 +386,40 @@ fn render_game_ui(
                 b: 150,
             };
 
-            draw_string(
-                buffer,
-                current_x,
-                button_y,
-                &key_label,
-                placeholder,
-                CONTENT_BG,
-            );
+            draw_string(buffer, current_x, button_y, &key_label, placeholder, CONTENT_BG);
             current_x += key_label.len() as u16;
 
             draw_string(buffer, current_x, button_y, " ", placeholder, CONTENT_BG);
             current_x += 1;
 
-            draw_string(
-                buffer,
-                current_x,
-                button_y,
-                &format!(" {} ", tier.glyph),
-                Color::Rgb {
-                    r: 60,
-                    g: 70,
-                    b: 100,
-                },
-                CONTENT_BG,
-            );
+            draw_string(buffer, current_x, button_y, &format!(" {} ", tier.glyph), Color::Rgb { r: 60, g: 70, b: 100 }, CONTENT_BG);
             current_x += 3;
 
-            draw_string(
-                buffer,
-                current_x,
-                button_y,
-                &format!("{:<4}", tier_label),
-                Color::Rgb {
-                    r: 140,
-                    g: 160,
-                    b: 200,
-                },
-                CONTENT_BG,
-            );
+            draw_string(buffer, current_x, button_y, &format!("{:<4}", tier_label), Color::Rgb { r: 140, g: 160, b: 200 }, CONTENT_BG);
             current_x += 4;
 
             if !lock_text.is_empty() {
                 // Show "LOCKED" in red
-                draw_string(
-                    buffer,
-                    current_x,
-                    button_y,
-                    &format!(" {:<12}", lock_text),
-                    Color::Rgb {
-                        r: 255,
-                        g: 100,
-                        b: 100,
-                    },
-                    CONTENT_BG,
-                );
+                draw_string(buffer, current_x, button_y, &format!(" {:<12}", lock_text), Color::Rgb { r: 255, g: 100, b: 100 }, CONTENT_BG);
                 current_x += 13;
 
                 draw_string(buffer, current_x, button_y, " ", CONTENT_BG, CONTENT_BG);
             } else if !req_text.is_empty() {
                 // Show requirement in red
-                draw_string(
-                    buffer,
-                    current_x,
-                    button_y,
-                    &format!(" {:<12}", req_text),
-                    Color::Rgb {
-                        r: 255,
-                        g: 100,
-                        b: 100,
-                    },
-                    CONTENT_BG,
-                );
+                draw_string(buffer, current_x, button_y, &format!(" {:<12}", req_text), Color::Rgb { r: 255, g: 100, b: 100 }, CONTENT_BG,);
                 current_x += 13;
 
                 draw_string(buffer, current_x, button_y, " ", CONTENT_BG, CONTENT_BG);
             } else {
-                let placeholder = Color::Rgb {
-                    r: 100,
-                    g: 120,
-                    b: 150,
-                };
+                let placeholder = Color::Rgb {r: 100, g: 120, b: 150};
 
-                draw_string(
-                    buffer,
-                    current_x,
-                    button_y,
-                    &format!(" {:>6}", cost_text),
-                    placeholder,
-                    CONTENT_BG,
-                );
+                draw_string(buffer, current_x, button_y, &format!(" {:>6}", cost_text), placeholder, CONTENT_BG,);
                 current_x += 7;
 
-                draw_string(
-                    buffer,
-                    current_x,
-                    button_y,
-                    &format!(" {:>7}", energy_text),
-                    Color::Rgb {
-                        r: 100,
-                        g: 120,
-                        b: 160,
-                    },
-                    CONTENT_BG,
-                );
+                draw_string(buffer, current_x, button_y, &format!(" {:>7}", energy_text), Color::Rgb { r: 100, g: 120, b: 160 }, CONTENT_BG,);
                 current_x += 8;
 
-                draw_string(
-                    buffer,
-                    current_x,
-                    button_y,
-                    &format!(" {:>3}", owned_text),
-                    Color::Rgb {
-                        r: 120,
-                        g: 140,
-                        b: 180,
-                    },
-                    CONTENT_BG,
-                );
+                draw_string(buffer, current_x, button_y, &format!(" {:>3}", owned_text), Color::Rgb {r: 120, g: 140, b: 180}, CONTENT_BG);
                 current_x += 4;
 
                 draw_string(buffer, current_x, button_y, " ", CONTENT_BG, CONTENT_BG);
@@ -731,190 +444,62 @@ fn render_game_ui(
             .saturating_sub((upgrade_label.len() + 5) as u16)
             / 2);
 
+    // Register click handler for black hole upgrade button
+    let upgrade_button_width = upgrade_label.len() as u16 + 3; // Label + key + borders
+    click_handler.register_click(
+        upgrade_x,
+        upgrade_button_y,
+        upgrade_button_width,
+        1, // height: 1 row
+        GameAction::UpgradeBlackhole,
+    );
+
     if can_upgrade {
         let mut current_x = upgrade_x;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            "B ",
-            TITLE_ACCENT,
-            CONTENT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, "B ", TITLE_ACCENT, CONTENT_BG);
         current_x += 2;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            LEFT_ROUND_BORDER,
-            SIDEBAR_HIGHLIGHT_BG,
-            CONTENT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, LEFT_ROUND_BORDER, SIDEBAR_HIGHLIGHT_BG, CONTENT_BG);
         current_x += 1;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            "● ",
-            Color::Rgb {
-                r: 255,
-                g: 200,
-                b: 100,
-            },
-            SIDEBAR_HIGHLIGHT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, "● ", Color::Rgb { r: 255, g: 200, b: 100 }, SIDEBAR_HIGHLIGHT_BG);
         current_x += 2;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            "UPGRADE BLACK HOLE  ",
-            Color::Rgb {
-                r: 255,
-                g: 250,
-                b: 220,
-            },
-            SIDEBAR_HIGHLIGHT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, "UPGRADE BLACK HOLE  ", Color::Rgb { r: 255, g: 250, b: 220 }, SIDEBAR_HIGHLIGHT_BG);
         current_x += 20;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            &format!("Lv.{}  ", bh_level),
-            Color::Rgb {
-                r: 200,
-                g: 240,
-                b: 255,
-            },
-            SIDEBAR_HIGHLIGHT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, &format!("Lv.{}  ", bh_level), Color::Rgb { r: 200, g: 240, b: 255 }, SIDEBAR_HIGHLIGHT_BG);
         current_x += format!("Lv.{}  ", bh_level).len() as u16;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            &format!("x{:.1}  ", bh_mult),
-            Color::Rgb {
-                r: 150,
-                g: 255,
-                b: 150,
-            },
-            SIDEBAR_HIGHLIGHT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, &format!("x{:.1}  ", bh_mult), Color::Rgb { r: 150, g: 255, b: 150 }, SIDEBAR_HIGHLIGHT_BG);
         current_x += format!("x{:.1}  ", bh_mult).len() as u16;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            &format!("Cost: {} ", bh_cost),
-            Color::Rgb {
-                r: 220,
-                g: 220,
-                b: 240,
-            },
-            SIDEBAR_HIGHLIGHT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, &format!("Cost: {} ", bh_cost), Color::Rgb { r: 220, g: 220, b: 240 }, SIDEBAR_HIGHLIGHT_BG);
         current_x += format!("Cost: {} ", bh_cost).len() as u16;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            RIGHT_ROUND_BORDER,
-            SIDEBAR_HIGHLIGHT_BG,
-            CONTENT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, RIGHT_ROUND_BORDER, SIDEBAR_HIGHLIGHT_BG, CONTENT_BG);
     } else {
         let mut current_x = upgrade_x;
 
-        let placeholder = Color::Rgb {
-            r: 100,
-            g: 120,
-            b: 150,
-        };
+        let placeholder = Color::Rgb {r: 100, g: 120, b: 150};
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            "B ",
-            placeholder,
-            CONTENT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, "B ", placeholder, CONTENT_BG);
         current_x += 2;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            " ● ",
-            Color::Rgb {
-                r: 80,
-                g: 90,
-                b: 120,
-            },
-            CONTENT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, " ● ", Color::Rgb { r: 80, g: 90, b: 120 }, CONTENT_BG);
         current_x += 3;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            "UPGRADE BLACK HOLE  ",
-            Color::Rgb {
-                r: 140,
-                g: 160,
-                b: 200,
-            },
-            CONTENT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, "UPGRADE BLACK HOLE  ", Color::Rgb { r: 140, g: 160, b: 200 }, CONTENT_BG);
         current_x += 20;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            &format!("Lv.{}  ", bh_level),
-            Color::Rgb {
-                r: 120,
-                g: 140,
-                b: 180,
-            },
-            CONTENT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, &format!("Lv.{}  ", bh_level), Color::Rgb { r: 120, g: 140, b: 180 }, CONTENT_BG);
         current_x += format!("Lv.{}  ", bh_level).len() as u16;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            &format!("x{:.1}  ", bh_mult),
-            Color::Rgb {
-                r: 100,
-                g: 130,
-                b: 100,
-            },
-            CONTENT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, &format!("x{:.1}  ", bh_mult), Color::Rgb { r: 100, g: 130, b: 100 }, CONTENT_BG);
         current_x += format!("x{:.1}  ", bh_mult).len() as u16;
 
-        draw_string(
-            buffer,
-            current_x,
-            upgrade_button_y,
-            &format!("Cost: {} ", bh_cost),
-            placeholder,
-            CONTENT_BG,
-        );
+        draw_string(buffer, current_x, upgrade_button_y, &format!("Cost: {} ", bh_cost), placeholder, CONTENT_BG);
     }
 
     // Matter collection button - centered below black hole upgrade button
@@ -935,115 +520,45 @@ fn render_game_ui(
             .saturating_sub((matter_label.len() + 5) as u16)
             / 2);
 
+    // Register click handler for matter collection button
+    let matter_button_width = matter_label.len() as u16 + 3; // Label + key + borders
+    click_handler.register_click(
+        matter_x,
+        matter_button_y,
+        matter_button_width,
+        1, // height: 1 row
+        GameAction::CollectMatter,
+    );
+
     if can_collect_matter {
         let mut current_x = matter_x;
 
-        draw_string(
-            buffer,
-            current_x,
-            matter_button_y,
-            "R ",
-            TITLE_ACCENT,
-            CONTENT_BG,
-        );
+        draw_string(buffer, current_x, matter_button_y, "R ", TITLE_ACCENT, CONTENT_BG);
         current_x += 2;
 
-        draw_string(
-            buffer,
-            current_x,
-            matter_button_y,
-            LEFT_ROUND_BORDER,
-            SIDEBAR_HIGHLIGHT_BG,
-            CONTENT_BG,
-        );
+        draw_string(buffer, current_x, matter_button_y, LEFT_ROUND_BORDER, SIDEBAR_HIGHLIGHT_BG, CONTENT_BG);
         current_x += 1;
 
-        draw_string(
-            buffer,
-            current_x,
-            matter_button_y,
-            "● ",
-            Color::Rgb {
-                r: 255,
-                g: 200,
-                b: 100,
-            },
-            SIDEBAR_HIGHLIGHT_BG,
-        );
+        draw_string(buffer, current_x, matter_button_y, "● ", Color::Rgb { r: 255, g: 200, b: 100 }, SIDEBAR_HIGHLIGHT_BG);
         current_x += 2;
 
-        draw_string(
-            buffer,
-            current_x,
-            matter_button_y,
-            "COLLECT MATTER  ",
-            Color::Rgb {
-                r: 255,
-                g: 250,
-                b: 220,
-            },
-            SIDEBAR_HIGHLIGHT_BG,
-        );
+        draw_string(buffer, current_x, matter_button_y, "COLLECT MATTER  ", Color::Rgb {r: 255, g: 250, b: 220}, SIDEBAR_HIGHLIGHT_BG);
         current_x += 16;
 
-        draw_string(
-            buffer,
-            current_x,
-            matter_button_y,
-            &format!("{} ", matter_icon),
-            Color::Rgb {
-                r: 200,
-                g: 160,
-                b: 255,
-            },
-            SIDEBAR_HIGHLIGHT_BG,
-        );
+        draw_string(buffer, current_x, matter_button_y, &format!("{} ", matter_icon), Color::Rgb { r: 200, g: 160, b: 255 }, SIDEBAR_HIGHLIGHT_BG);
         current_x += 2;
 
-        draw_string(
-            buffer,
-            current_x,
-            matter_button_y,
-            &format!("+{} ", matter_gain),
-            Color::Rgb {
-                r: 150,
-                g: 255,
-                b: 150,
-            },
-            SIDEBAR_HIGHLIGHT_BG,
-        );
+        draw_string(buffer, current_x, matter_button_y, &format!("+{} ", matter_gain), Color::Rgb { r: 150, g: 255, b: 150 }, SIDEBAR_HIGHLIGHT_BG);
         current_x += format!("+{} ", matter_gain).len() as u16;
 
-        draw_string(
-            buffer,
-            current_x,
-            matter_button_y,
-            &format!("(Reset, keep {} {})", game_state.matter, matter_icon),
-            Color::Rgb {
-                r: 180,
-                g: 150,
-                b: 200,
-            },
-            SIDEBAR_HIGHLIGHT_BG,
-        );
+        draw_string(buffer, current_x, matter_button_y, &format!("(Reset, keep {} {})", game_state.matter, matter_icon), Color::Rgb { r: 180, g: 150, b: 200 }, SIDEBAR_HIGHLIGHT_BG);
         current_x += format!("(Reset, keep {} {})", game_state.matter, matter_icon).len() as u16;
 
-        draw_string(
-            buffer,
-            current_x,
-            matter_button_y,
-            RIGHT_ROUND_BORDER,
-            SIDEBAR_HIGHLIGHT_BG,
-            CONTENT_BG,
-        );
+        draw_string(buffer, current_x, matter_button_y, RIGHT_ROUND_BORDER, SIDEBAR_HIGHLIGHT_BG, CONTENT_BG);
     } else if !matter_collection_unlocked {
         let mut current_x = matter_x;
 
-        let placeholder = Color::Rgb {
-            r: 100,
-            g: 120,
-            b: 150,
-        };
+        let placeholder = Color::Rgb {r: 100, g: 120, b: 150};
 
         draw_string(buffer, current_x, matter_button_y, "R ", placeholder, CONTENT_BG);
         current_x += 2;
@@ -1062,11 +577,7 @@ fn render_game_ui(
 
         let mut current_x = matter_x;
 
-        let placeholder = Color::Rgb {
-            r: 100,
-            g: 120,
-            b: 150,
-        };
+        let placeholder = Color::Rgb {r: 100, g: 120, b: 150};
 
         draw_string(buffer, current_x, matter_button_y, "R ", placeholder, CONTENT_BG);
         current_x += 2;
@@ -1080,11 +591,16 @@ fn render_game_ui(
         draw_string(buffer, current_x, matter_button_y, &format!("{} ", energy_display), placeholder, CONTENT_BG,);
     }
 
+    if !game_state.research_tree.is_unlocked("white_matter") {
+        return Ok(()); // White matter UI locked
+    }
+
     // Progress bar at the very bottom of the screen (static for now)
-    let progress = 0.5; // Static value as requested
+    let progress = ((game_state.energy.mantissa * 10_f64.powi(game_state.energy.exponent))/(WHITE_MATTER_ENERGY_THRESHOLD.mantissa * 10_f64.powi(WHITE_MATTER_ENERGY_THRESHOLD.exponent))).min(1.0).max(0.0);
     let bar_width = layout.content_width.saturating_sub(6) as usize;
     let filled = (progress * bar_width as f64) as usize;
     let empty = bar_width.saturating_sub(filled);
+    let progress_text = format!("WHITE MATTER ENERGY: {:.2}%", progress * 100.0);
 
     let bar_y = layout.status_row.saturating_sub(2);
     let bar_x = layout.content_left + 3;
@@ -1097,10 +613,43 @@ fn render_game_ui(
     draw_string(buffer, current_x, bar_y, &"█".repeat(filled), SIDEBAR_HIGHLIGHT_BG, CONTENT_BG,);
     current_x += filled as u16;
 
-    draw_string(buffer, current_x, bar_y, &"░".repeat(empty), Color::Rgb {r: 40, g: 50, b: 70}, CONTENT_BG);
+    draw_string(buffer, current_x, bar_y, &"█".repeat(empty), Color::Rgb { r: 20, g: 25, b: 30 }, CONTENT_BG);
     current_x += empty as u16;
 
-    draw_string(buffer, current_x, bar_y, RIGHT_ROUND_BORDER, SIDEBAR_HIGHLIGHT_BG, CONTENT_BG);
+    draw_string(buffer, current_x, bar_y, RIGHT_ROUND_BORDER, SIDEBAR_HIGHLIGHT_BG, if progress == 1.0 { CONTENT_BG } else { Color::Rgb { r: 20, g: 25, b: 30 } });
+
+    if progress != 1.0 {
+        // Render centered text with split coloring based on progress bar fill
+        let text_start_x = bar_x + 1 + (bar_width as u16 / 2).saturating_sub((progress_text.len() as u16) / 2);
+        let filled_end_x = bar_x + 1 + filled as u16;
+        
+        // Calculate where to split the text (character index where fill ends)
+        let text_split_index = if filled_end_x <= text_start_x {
+            // Fill hasn't reached the text yet - all text on empty background
+            0
+        } else if filled_end_x >= text_start_x + progress_text.len() as u16 {
+            // Fill covers all the text - all text on filled background
+            progress_text.len()
+        } else {
+            // Fill partially covers text - split at the boundary
+            (filled_end_x - text_start_x) as usize
+        };
+
+        let text_left = &progress_text[..text_split_index];
+        let text_right = &progress_text[text_split_index..];
+        
+        draw_string(buffer, text_start_x, bar_y, text_left, SIDEBAR_TEXT, SIDEBAR_HIGHLIGHT_BG);
+        draw_string(buffer, text_start_x + text_left.len() as u16, bar_y, text_right, SIDEBAR_TEXT, Color::Rgb { r: 20, g: 25, b: 30 });
+    } else {
+        // Full progress - render all text on filled background
+        let buy_text = "CONVERT INTO WHITE MATTER [SPACE]";
+        let text_start_x = bar_x + 1 + (bar_width as u16 / 2).saturating_sub((buy_text.len() as u16) / 2);
+
+        // Use accent color for the text
+        let text_color = TITLE_ACCENT;
+        
+        draw_string(buffer, text_start_x, bar_y, &buy_text, text_color, SIDEBAR_HIGHLIGHT_BG);
+    }
 
     Ok(())
 }

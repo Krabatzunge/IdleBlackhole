@@ -1,5 +1,5 @@
 use crossterm::{
-    event::{self, Event, KeyCode, KeyEvent},
+    event::{self, Event, KeyCode, KeyEvent, MouseEvent, MouseEventKind, MouseButton},
 };
 use rand::{rngs::StdRng, SeedableRng};
 use std::{
@@ -8,6 +8,7 @@ use std::{
     time::Duration,
 };
 
+use crate::input::{ClickHandler, GameAction};
 use crate::ui::blackhole::black_hole;
 use crate::data::research::ResearchTree;
 use crate::state::game_state::GameState;
@@ -20,6 +21,7 @@ use crate::ui::research::ResearchTreeView;
 use crate::view::{MenuItem, View};
 use crate::discord_presence::DiscordState;
 use crate::rendering::BufferedRenderer;
+use crate::rendering::FrameBuffer;
 
 pub struct App {
     running: bool,
@@ -37,6 +39,7 @@ pub struct App {
     last_discord_update: std::time::Instant,
     show_quit_dialog: bool,
     renderer: BufferedRenderer,
+    click_handler: ClickHandler,
 }
 
 impl App {
@@ -110,6 +113,7 @@ impl App {
             last_discord_update: now,
             show_quit_dialog: false,
             renderer,
+            click_handler: ClickHandler::new(),
         }
     }
 
@@ -138,6 +142,9 @@ impl App {
             }
         }
         
+        // Begin new click frame - clear all previous click regions
+        self.click_handler.begin_frame();
+        
         // Get data we need before borrowing buffer
         let active_label = self.menu_items[self.selected_index].label;
         let session_duration = self.session_start.elapsed();
@@ -148,19 +155,22 @@ impl App {
         let current_view = self.current_view();
         let particles = &self.particles;
         let game_state = &self.game_state;
-        let research_view = &self.research_view;
+        let research_view = &mut self.research_view;
 
+        // Get mutable references to both buffer and click_handler
         let buffer = self.renderer.get_current_frame_mut();
+        let click_handler = &mut self.click_handler;
 
-        // Render UI components to buffer
+        // Render UI components to buffer (now with click registration)
         ui::title::render_title(buffer, &layout, active_label)?;
-        ui::sidebar::render_sidebar(buffer, &layout, menu_items, selected_index)?;
+        ui::sidebar::render_sidebar(buffer, click_handler, &layout, menu_items, selected_index)?;
         
         // Render main content
         Self::render_main_content_static(
             buffer,
+            click_handler,
             &layout,
-            current_view,
+            &current_view,
             particles,
             tick,
             game_state,
@@ -171,8 +181,11 @@ impl App {
 
         // Render quit confirmation dialog on top if showing
         if show_quit_dialog {
-            render_quit_dialog(buffer, &layout)?;
+            render_quit_dialog(buffer, click_handler, &layout)?;
         }
+
+        // End click frame - all clickable regions have been registered
+        self.click_handler.end_frame();
 
         // Flush buffer (compares and writes only changes)
         let stdout = io::stdout();
@@ -183,13 +196,14 @@ impl App {
     }
 
     fn render_main_content_static(
-        buffer: &mut crate::rendering::FrameBuffer,
+        buffer: &mut FrameBuffer,
+        click_handler: &mut ClickHandler,
         layout: &Layout,
-        current_view: View,
+        current_view: &View,
         particles: &[Particle],
         tick: u64,
         game_state: &GameState,
-        research_view: &ResearchTreeView,
+        research_view: &mut ResearchTreeView,
     ) -> io::Result<()> {
         // Fill background first
         if layout.content_width > 0 {
@@ -208,6 +222,7 @@ impl App {
         match current_view {
             View::BlackHole => black_hole::render_black_hole(
                 buffer,
+                click_handler,
                 layout,
                 particles,
                 tick,
@@ -216,6 +231,7 @@ impl App {
             View::Research => {
                 ui::research::render_research_tree(
                     buffer,
+                    click_handler,
                     layout,
                     &game_state.research_tree,
                     research_view,
@@ -233,9 +249,20 @@ impl App {
 
     fn handle_input(&mut self) -> io::Result<()> {
         if event::poll(Duration::from_millis(60))? {
-            if let Event::Key(KeyEvent { code, .. }) = event::read()? {
-                // Handle quit dialog input separately
-                if self.show_quit_dialog {
+            match event::read()? {
+                Event::Mouse(mouse_event) => {
+                    // Handle mouse events
+                    if let MouseEventKind::Down(MouseButton::Left) = mouse_event.kind {
+                        // Get the action from click handler
+                        if let Some(action) = self.click_handler.handle_click(mouse_event.column, mouse_event.row) {
+                            // Execute the action
+                            self.execute_action(action)?;
+                        }
+                    }
+                }
+                Event::Key(KeyEvent { code, .. }) => {
+                    // Handle quit dialog input separately
+                    if self.show_quit_dialog {
                     match code {
                         KeyCode::Char('y') | KeyCode::Char('Y') => {
                             // Confirm quit
@@ -367,7 +394,7 @@ impl App {
                     KeyCode::Char('r') | KeyCode::Char('R') => {
                         // Collect matter (prestige/reset)
                         if self.current_view() == View::BlackHole {
-                            if self.game_state.can_collect_matter() {
+                            if self.game_state.can_collect_matter() && self.game_state.research_tree.is_unlocked("first_conversion") {
                                 self.game_state.collect_matter();
                                 // Sync particle count after reset
                                 self.sync_particle_count();
@@ -421,6 +448,102 @@ impl App {
                     KeyCode::Enter => {}
                     _ => {}
                 }
+                }
+                _ => {} // Ignore other events
+            }
+        }
+        Ok(())
+    }
+
+    /// Execute a game action triggered by mouse click
+    fn execute_action(&mut self, action: GameAction) -> io::Result<()> {
+        match action {
+            GameAction::SelectMenuItem(index) => {
+                if index < self.menu_items.len() {
+                    self.selected_index = index;
+                }
+            }
+            GameAction::BuyParticle(tier) => {
+                if self.current_view() == View::BlackHole {
+                    if self.game_state.buy_particle(tier) {
+                        self.sync_particle_count();
+                    }
+                }
+            }
+            GameAction::UpgradeBlackhole => {
+                if self.current_view() == View::BlackHole {
+                    self.game_state.upgrade_blackhole();
+                }
+            }
+            GameAction::CollectMatter => {
+                if self.current_view() == View::BlackHole {
+                    if self.game_state.can_collect_matter() {
+                        self.game_state.collect_matter();
+                        self.sync_particle_count();
+                    }
+                }
+            }
+            GameAction::SelectResearchNode(node_id) => {
+                if self.current_view() == View::Research {
+                    // Just select the node (don't unlock it)
+                    self.research_view.selected_node_id = Some(node_id);
+                    self.research_view.update_camera(&self.game_state.research_tree);
+                }
+            }
+            GameAction::UnlockResearch(node_id) => {
+                if self.current_view() == View::Research {
+                    // Get node info
+                    if let Some(node) = self.game_state.research_tree.nodes.get(&node_id) {
+                        if !node.unlocked {
+                            let node_cost = node.cost.clone();
+                            let node_currency = node.currency;
+                            
+                            // Check if can afford
+                            let can_afford = match node_currency {
+                                crate::data::currency::CurrencyType::Energy => {
+                                    self.game_state.energy.can_afford(&node_cost)
+                                }
+                                crate::data::currency::CurrencyType::Matter => {
+                                    self.game_state.matter.can_afford(&node_cost)
+                                }
+                            };
+                            
+                            if can_afford {
+                                // Spend currency
+                                match node_currency {
+                                    crate::data::currency::CurrencyType::Energy => {
+                                        self.game_state.energy = self.game_state.energy.subtract(&node_cost);
+                                    }
+                                    crate::data::currency::CurrencyType::Matter => {
+                                        self.game_state.spend_matter(&node_cost);
+                                    }
+                                }
+                                // Unlock the node
+                                self.game_state.research_tree.unlock_node(&node_id);
+                            }
+                        }
+                    }
+                }
+            }
+            GameAction::ScrollResearchUp => {
+                if self.current_view() == View::Research {
+                    // Scroll up by decreasing camera Y offset
+                    self.research_view.camera_offset.1 -= 1;
+                }
+            }
+            GameAction::ScrollResearchDown => {
+                if self.current_view() == View::Research {
+                    // Scroll down by increasing camera Y offset
+                    self.research_view.camera_offset.1 += 1;
+                }
+            }
+            GameAction::ConfirmQuit => {
+                // User clicked Yes in quit dialog
+                self.running = false;
+            }
+            GameAction::CancelQuit => {
+                // User clicked No in quit dialog
+                self.show_quit_dialog = false;
             }
         }
         Ok(())

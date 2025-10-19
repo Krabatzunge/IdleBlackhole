@@ -119,6 +119,22 @@ impl BigNumber {
         )
     }
 
+    pub fn divide(&self, other: &BigNumber) -> BigNumber {
+        if other.mantissa == 0.0 {
+            // Division by zero - return zero as a safe fallback
+            return BigNumber::zero();
+        }
+
+        if self.mantissa == 0.0 {
+            return BigNumber::zero();
+        }
+
+        BigNumber::new(
+            self.mantissa / other.mantissa,
+            self.exponent - other.exponent,
+        )
+    }
+
     pub fn can_afford(&self, cost: &BigNumber) -> bool {
         if self.exponent > cost.exponent {
             true
@@ -155,6 +171,36 @@ impl BigNumber {
         }
         result
     }
+
+    pub fn to_scientific(&self) -> String {
+        if self.mantissa == 0.0 {
+            return "0e0".to_string();
+        }
+
+        let mant = self.mantissa;
+        let exp = self.exponent;
+
+        // Treat nearly-integer mantissas as integers to avoid "1.00e4" like outputs
+        let is_integer = (mant.round() - mant).abs() < 1e-12;
+        if is_integer {
+            format!("{}e{}", mant.round() as i64, exp)
+        } else {
+            // Format with up to 6 decimal places, then trim trailing zeros
+            let mut s = format!("{:.6}", mant);
+            while s.ends_with('0') {
+                s.pop();
+            }
+            if s.ends_with('.') {
+                s.pop();
+            }
+            format!("{}e{}", s, exp)
+        }
+    }
+
+    pub fn to_f64(&self) -> f64 {
+        self.mantissa * 10_f64.powi(self.exponent)
+    }
+
 }
 
 impl fmt::Display for BigNumber {

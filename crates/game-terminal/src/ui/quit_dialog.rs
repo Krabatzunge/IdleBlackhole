@@ -1,10 +1,15 @@
+use crate::input::{ClickHandler, GameAction};
 use crate::layout::Layout;
 use crate::rendering::{draw_box_border, draw_rect, draw_string, FrameBuffer};
 use crate::theme::{DIVIDER_GLOW, TITLE_ACCENT, TITLE_TEXT};
 use crossterm::style::Color;
 use std::io;
 
-pub fn render_quit_dialog(buffer: &mut FrameBuffer, layout: &Layout) -> io::Result<()> {
+pub fn render_quit_dialog(
+    buffer: &mut FrameBuffer,
+    click_handler: &mut ClickHandler,
+    layout: &Layout,
+) -> io::Result<()> {
     // Calculate dialog dimensions
     let dialog_width = 50u16;
     let dialog_height = 9u16;
@@ -53,7 +58,43 @@ pub fn render_quit_dialog(buffer: &mut FrameBuffer, layout: &Layout) -> io::Resu
     
     // Yes button [Y]
     let yes_x = dialog_x + (dialog_width / 2) - 15;
+    let yes_button_width = 9; // "[ Y ] Yes"
+    
+    // Register Yes button click region
+    click_handler.register_click(
+        yes_x,
+        button_y,
+        yes_button_width,
+        1,
+        GameAction::ConfirmQuit,
+    );
+    
     draw_string(buffer, yes_x, button_y, "[ ", TITLE_ACCENT, bg_color);
+    draw_string(
+        buffer,
+        yes_x + 2,
+        button_y,
+        "Y",
+        Color::Rgb { r: 255, g: 100, b: 100 }, // Red for danger
+        bg_color,
+    );
+    draw_string(buffer, yes_x + 3, button_y, " ]", TITLE_ACCENT, bg_color);
+    draw_string(buffer, yes_x + 5, button_y, " Yes", TITLE_TEXT, bg_color);
+    
+    // No button [N]
+    let no_x = dialog_x + (dialog_width / 2) + 5;
+    let no_button_width = 8; // "[ N ] No"
+    
+    // Register No button click region
+    click_handler.register_click(
+        no_x,
+        button_y,
+        no_button_width,
+        1,
+        GameAction::CancelQuit,
+    );
+    
+    draw_string(buffer, no_x, button_y, "[ ", TITLE_ACCENT, bg_color);
     draw_string(
         buffer,
         yes_x + 2,

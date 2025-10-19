@@ -4,6 +4,7 @@ use std::io;
 
 use crate::data::currency::CurrencyType;
 use crate::data::research::{ResearchNode, ResearchTree};
+use crate::input::{ClickHandler, GameAction};
 use crate::rendering::{draw_box_border, draw_char, draw_rect, draw_string, FrameBuffer};
 use crate::state::game_state::GameState;
 use crate::layout::Layout;
@@ -114,6 +115,7 @@ pub enum Direction {
 /// Render the research tree
 pub fn render_research_tree(
     buffer: &mut FrameBuffer,
+    click_handler: &mut ClickHandler,
     layout: &Layout,
     tree: &ResearchTree,
     view: &ResearchTreeView,
@@ -194,7 +196,7 @@ pub fn render_research_tree(
     for node in tree.nodes.values() {
         if let Some((node_x, node_y)) = get_node_screen_pos(node, view, center_x, center_y, cell_width, cell_height) {
             let is_selected = view.selected_node_id.as_ref() == Some(&node.id);
-            draw_node(buffer, layout, node, node_x, node_y, is_selected, game_state)?;
+            draw_node(buffer, click_handler, layout, node, node_x, node_y, is_selected, view, game_state)?;
         }
     }
     
@@ -340,11 +342,13 @@ fn draw_connection(
 /// Draw a research node
 fn draw_node(
     buffer: &mut FrameBuffer,
+    click_handler: &mut ClickHandler,
     layout: &Layout,
     node: &ResearchNode,
     x: u16,
     y: u16,
     is_selected: bool,
+    view: &ResearchTreeView,
     game_state: &GameState,
 ) -> io::Result<()> {
     // Check bounds
@@ -353,6 +357,22 @@ fn draw_node(
     {
         return Ok(());
     }
+    
+    // Register click region for this node
+    // Node is 9 chars wide × 4 rows tall
+    let node_width = 9u16;
+    let node_height = 4u16;
+    
+    // Determine action based on whether node is already selected
+    let action = if is_selected {
+        // If clicking on already selected node, try to unlock it
+        GameAction::UnlockResearch(node.id.clone())
+    } else {
+        // If clicking on unselected node, just select it
+        GameAction::SelectResearchNode(node.id.clone())
+    };
+    
+    click_handler.register_click(x, y, node_width, node_height, action);
     
     let can_afford = match node.currency {
         CurrencyType::Energy => game_state.energy.can_afford(&node.cost),

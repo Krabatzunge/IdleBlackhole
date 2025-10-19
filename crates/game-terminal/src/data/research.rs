@@ -253,6 +253,14 @@ pub mod icons {
             [Some(color), None, None, None, Some(color)],
         ]
     }
+
+    pub fn white_matter() -> IconPattern {
+        let color = Color::Rgb { r: 255, g: 255, b: 255 };
+        [
+            [None, Some(color), None, Some(color), None],
+            [Some(color), None, Some(color), None, Some(color)],
+        ]
+    }
 }
 
 /// Create the initial research tree
@@ -271,7 +279,19 @@ pub fn create_initial_research_tree() -> ResearchTree {
     );
     first_conversion.add_child("stable_matter_1");
     first_conversion.add_child("defy_relativity");
+    first_conversion.add_child("white_matter");
     
+    // Special Tree
+    let white_matter = ResearchNode::new(
+        "white_matter",
+        "White Matter",
+        format!("Unlocks the ability to convert energy into white matter."),
+        icons::white_matter(),
+        50.0,
+        CurrencyType::Matter,
+        (1, 0),
+    );
+
     // Relativity Tree
     let mut defy_relativity = ResearchNode::new(
         "defy_relativity",
@@ -358,6 +378,7 @@ pub fn create_initial_research_tree() -> ResearchTree {
     tree.add_node(stable_matter_3);
     tree.add_node(ultimate_matter);
     tree.add_node(einstein_who);
+    tree.add_node(white_matter);
     
     // Mark root node
     tree.add_root("first_conversion");
