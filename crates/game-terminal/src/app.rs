@@ -1,13 +1,10 @@
 use crossterm::{
     event::{self, Event, KeyCode, KeyEvent},
-    queue,
-    terminal::{Clear, ClearType},
-    style::{ResetColor, SetBackgroundColor, SetForegroundColor},
 };
 use rand::{rngs::StdRng, SeedableRng};
 use std::{
     f32::consts::PI,
-    io::{self, Write},
+    io,
     time::Duration,
 };
 
@@ -22,6 +19,7 @@ use crate::ui::quit_dialog::render_quit_dialog;
 use crate::ui::research::ResearchTreeView;
 use crate::view::{MenuItem, View};
 use crate::discord_presence::DiscordState;
+use crate::rendering::BufferedRenderer;
 
 pub struct App {
     running: bool,
@@ -38,6 +36,7 @@ pub struct App {
     discord: Option<DiscordState>,
     last_discord_update: std::time::Instant,
     show_quit_dialog: bool,
+    renderer: BufferedRenderer,
 }
 
 impl App {
@@ -75,6 +74,10 @@ impl App {
 
         let now = std::time::Instant::now();
         
+        // Initialize buffered renderer with current terminal size
+        let (width, height) = crossterm::terminal::size().unwrap_or((120, 40));
+        let renderer = BufferedRenderer::new(width, height);
+        
         Self {
             running: true,
             tick: 0,
@@ -106,6 +109,7 @@ impl App {
             discord: discord_state,
             last_discord_update: now,
             show_quit_dialog: false,
+            renderer,
         }
     }
 
@@ -124,86 +128,107 @@ impl App {
         Ok(())
     }
 
-    fn render(&self) -> io::Result<()> {
+    fn render(&mut self) -> io::Result<()> {
         let layout = Layout::compute(self)?;
-        let stdout = io::stdout();
-        let mut stdout = stdout.lock();
-
-        queue!(stdout, Clear(ClearType::All))?;
-
-        // Render UI components
+        
+        // Check for terminal resize
+        if let Ok((width, height)) = crossterm::terminal::size() {
+            if width != self.renderer.terminal_width || height != self.renderer.terminal_height {
+                self.renderer.resize(width, height);
+            }
+        }
+        
+        // Get data we need before borrowing buffer
         let active_label = self.menu_items[self.selected_index].label;
         let session_duration = self.session_start.elapsed();
-        ui::title::render_title(&mut stdout, &layout, active_label)?;
-        ui::sidebar::render_sidebar(&mut stdout, &layout, &self.menu_items, self.selected_index)?;
-        self.render_main_content(&mut stdout, &layout)?;
-        ui::status::render_status_bar(&mut stdout, &layout, self.tick, session_duration)?;
+        let show_quit_dialog = self.show_quit_dialog;
+        let menu_items = &self.menu_items;
+        let selected_index = self.selected_index;
+        let tick = self.tick;
+        let current_view = self.current_view();
+        let particles = &self.particles;
+        let game_state = &self.game_state;
+        let research_view = &self.research_view;
+
+        let buffer = self.renderer.get_current_frame_mut();
+
+        // Render UI components to buffer
+        ui::title::render_title(buffer, &layout, active_label)?;
+        ui::sidebar::render_sidebar(buffer, &layout, menu_items, selected_index)?;
+        
+        // Render main content
+        Self::render_main_content_static(
+            buffer,
+            &layout,
+            current_view,
+            particles,
+            tick,
+            game_state,
+            research_view,
+        )?;
+        
+        ui::status::render_status_bar(buffer, &layout, tick, session_duration)?;
 
         // Render quit confirmation dialog on top if showing
-        if self.show_quit_dialog {
-            render_quit_dialog(&mut stdout, &layout)?;
+        if show_quit_dialog {
+            render_quit_dialog(buffer, &layout)?;
         }
 
-        queue!(stdout, ResetColor)?;
-        stdout.flush()?;
+        // Flush buffer (compares and writes only changes)
+        let stdout = io::stdout();
+        let mut stdout = stdout.lock();
+        self.renderer.flush(&mut stdout)?;
+        
         Ok(())
     }
 
-    fn render_main_content(
-        &self,
-        stdout: &mut std::io::StdoutLock<'_>,
+    fn render_main_content_static(
+        buffer: &mut crate::rendering::FrameBuffer,
         layout: &Layout,
+        current_view: View,
+        particles: &[Particle],
+        tick: u64,
+        game_state: &GameState,
+        research_view: &ResearchTreeView,
     ) -> io::Result<()> {
-        self.fill_content_background(stdout, layout)?;
+        // Fill background first
+        if layout.content_width > 0 {
+            crate::rendering::draw_rect(
+                buffer,
+                layout.content_left.saturating_sub(1),
+                layout.content_top,
+                layout.content_width + 2,
+                layout.status_row - layout.content_top,
+                ' ',
+                CONTENT_BG,
+                CONTENT_BG,
+            );
+        }
 
-        match self.current_view() {
+        match current_view {
             View::BlackHole => black_hole::render_black_hole(
-                stdout,
+                buffer,
                 layout,
-                &self.particles,
-                self.tick,
-                &self.game_state,
+                particles,
+                tick,
+                game_state,
             ),
             View::Research => {
                 ui::research::render_research_tree(
-                    stdout,
+                    buffer,
                     layout,
-                    &self.game_state.research_tree,
-                    &self.research_view,
-                    &self.game_state,
+                    &game_state.research_tree,
+                    research_view,
+                    game_state,
                 )
             }
             View::Upgrades => {
-                black_hole::render_placeholder(stdout, layout, "Upgrade bay coming soon.")
+                black_hole::render_placeholder(buffer, layout, "Upgrade bay coming soon.")
             }
             View::GalaxyMap => {
-                black_hole::render_placeholder(stdout, layout, "Galaxy map intel unavailable.")
+                black_hole::render_placeholder(buffer, layout, "Galaxy map intel unavailable.")
             }
         }
-    }
-
-    fn fill_content_background(
-        &self,
-        stdout: &mut std::io::StdoutLock<'_>,
-        layout: &Layout,
-    ) -> io::Result<()> {
-        if layout.content_width == 0 {
-            return Ok(());
-        }
-
-        // Fill with space background
-        for y in layout.content_top..layout.status_row {
-            queue!(
-                stdout,
-                crossterm::cursor::MoveTo(layout.content_left-1, y),
-                SetBackgroundColor(CONTENT_BG),
-                SetForegroundColor(CONTENT_BG), // Ensure text color matches background
-                crossterm::style::Print(" ".repeat((layout.content_width as usize)+2)),
-                ResetColor
-            )?;
-        }
-
-        Ok(())
     }
 
     fn handle_input(&mut self) -> io::Result<()> {

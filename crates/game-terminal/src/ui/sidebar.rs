@@ -1,12 +1,14 @@
-use crossterm::{cursor, queue, style::*};
-use std::io::{self, StdoutLock};
+use std::io;
 
 use crate::layout::Layout;
+use crate::rendering::{draw_char, draw_rect, draw_string, FrameBuffer};
 use crate::theme::*;
+use crate::typo::{LEFT_ROUND_BORDER, RIGHT_ROUND_BORDER};
 use crate::view::MenuItem;
+use crossterm::style::Color;
 
 pub fn render_sidebar(
-    stdout: &mut StdoutLock<'_>,
+    buffer: &mut FrameBuffer,
     layout: &Layout,
     menu_items: &[MenuItem],
     selected_index: usize,
@@ -14,14 +16,16 @@ pub fn render_sidebar(
     let content_bottom = layout.status_row;
 
     // Fill sidebar background
-    for y in layout.content_top..content_bottom {
-        queue!(
-            stdout,
-            cursor::MoveTo(0, y),
-            SetBackgroundColor(SIDEBAR_BG),
-            Print(" ".repeat(layout.sidebar_width as usize))
-        )?;
-    }
+    draw_rect(
+        buffer,
+        0,
+        layout.content_top,
+        layout.sidebar_width,
+        content_bottom - layout.content_top,
+        ' ',
+        SIDEBAR_TEXT,
+        SIDEBAR_BG,
+    );
 
     // Render menu items with improved styling
     for (idx, item) in menu_items.iter().enumerate() {
@@ -41,21 +45,20 @@ pub fn render_sidebar(
                 item.label.to_string()
             };
 
-            queue!(
-                stdout,
-                cursor::MoveTo(1, row),
-                SetForegroundColor(SIDEBAR_HIGHLIGHT_BG),
-                Print(''),
-                SetBackgroundColor(SIDEBAR_HIGHLIGHT_BG),
-                SetForegroundColor(TITLE_ACCENT),
-                Print(icon),
-                SetForegroundColor(SIDEBAR_HIGHLIGHT_TEXT),
-                Print(label),
-                SetBackgroundColor(SIDEBAR_BG),
-                SetForegroundColor(SIDEBAR_HIGHLIGHT_BG),
-                Print(''),
-                ResetColor
-            )?;
+            // Left edge character
+            draw_string(buffer, 1, row, LEFT_ROUND_BORDER, SIDEBAR_HIGHLIGHT_BG, SIDEBAR_BG);
+            
+            // Icon
+            draw_string(buffer, 2, row, icon, TITLE_ACCENT, SIDEBAR_HIGHLIGHT_BG);
+            
+            // Label
+            draw_string(buffer, 4, row, &label, SIDEBAR_HIGHLIGHT_TEXT, SIDEBAR_HIGHLIGHT_BG);
+            
+            // Right edge character
+            let right_x = 4 + label.len() as u16;
+            if right_x < layout.sidebar_width {
+                draw_string(buffer, right_x, row, RIGHT_ROUND_BORDER, SIDEBAR_HIGHLIGHT_BG, SIDEBAR_BG);
+            }
         } else {
             // Unselected item
             let label = if available_width > 0 {
@@ -68,14 +71,7 @@ pub fn render_sidebar(
                 item.label.to_string()
             };
 
-            queue!(
-                stdout,
-                cursor::MoveTo(1, row),
-                SetBackgroundColor(SIDEBAR_BG),
-                SetForegroundColor(SIDEBAR_TEXT),
-                Print(label),
-                ResetColor
-            )?;
+            draw_string(buffer, 1, row, &label, SIDEBAR_TEXT, SIDEBAR_BG);
         }
     }
 
@@ -98,15 +94,8 @@ pub fn render_sidebar(
             DIVIDER_COLOR
         };
 
-        queue!(
-            stdout,
-            cursor::MoveTo(layout.sidebar_width, y),
-            SetBackgroundColor(SIDEBAR_BG),
-            SetForegroundColor(divider_color),
-            Print("│"),
-            ResetColor
-        )?;
+        draw_char(buffer, layout.sidebar_width, y, '│', divider_color, SIDEBAR_BG);
     }
 
-    queue!(stdout, ResetColor)
+    Ok(())
 }

@@ -1,41 +1,50 @@
-use crossterm::{cursor, queue, style::*};
-use std::io::{self, StdoutLock};
+use std::io;
 use std::time::Duration;
 
 use crate::layout::Layout;
+use crate::rendering::{draw_rect, draw_string, FrameBuffer};
 use crate::theme::*;
+use crossterm::style::Color;
 
 pub fn render_status_bar(
-    stdout: &mut StdoutLock<'_>,
+    buffer: &mut FrameBuffer,
     layout: &Layout,
     _tick: u64,
     session_duration: Duration,
 ) -> io::Result<()> {
-    queue!(
-        stdout,
-        cursor::MoveTo(0, layout.status_row),
-        SetBackgroundColor(STATUS_BG)
-    )?;
+    // Fill status bar background
+    draw_rect(
+        buffer,
+        0,
+        layout.status_row,
+        layout.width,
+        1,
+        ' ',
+        STATUS_TEXT,
+        STATUS_BG,
+    );
+
+    let mut x = 0;
 
     // Left side - controls
-    queue!(
-        stdout,
-        SetForegroundColor(STATUS_ACCENT),
-        Print(" ↑↓"),
-        SetForegroundColor(STATUS_TEXT),
-        Print(" Navigate  "),
-        SetForegroundColor(STATUS_ACCENT),
-        Print("⏎"),
-        SetForegroundColor(STATUS_TEXT),
-        Print(" Select  "),
-        SetForegroundColor(STATUS_ACCENT),
-        Print("Q"),
-        SetForegroundColor(STATUS_TEXT),
-        Print(" Quit")
-    )?;
-
-        // Calculate position for right side info
-    let left_content_len = 28; // Approximate length of left content
+    draw_string(buffer, x, layout.status_row, " ↑↓", STATUS_ACCENT, STATUS_BG);
+    x += 3;
+    
+    draw_string(buffer, x, layout.status_row, " Navigate  ", STATUS_TEXT, STATUS_BG);
+    x += 11;
+    
+    draw_string(buffer, x, layout.status_row, "⏎", STATUS_ACCENT, STATUS_BG);
+    x += 1;
+    
+    draw_string(buffer, x, layout.status_row, " Select  ", STATUS_TEXT, STATUS_BG);
+    x += 9;
+    
+    draw_string(buffer, x, layout.status_row, "Q", STATUS_ACCENT, STATUS_BG);
+    x += 1;
+    
+    draw_string(buffer, x, layout.status_row, " Quit", STATUS_TEXT, STATUS_BG);
+    
+    let left_content_len = 28;
     
     // Format session duration with smart display
     let total_secs = session_duration.as_secs();
@@ -72,26 +81,24 @@ pub fn render_status_bar(
         left_content_len
     };
 
-    // Fill middle with spaces
-    if right_start > left_content_len {
-        let spaces = right_start - left_content_len;
-        queue!(stdout, Print(" ".repeat(spaces)))?;
-    }
-
     // Right side - session duration and current time
-    queue!(
-        stdout,
-        SetForegroundColor(Color::Rgb { r: 150, g: 180, b: 255 }),
-        Print(&session_print),
-        SetForegroundColor(STATUS_ACCENT),
-        Print(&time_print),
-    )?;
+    draw_string(
+        buffer,
+        right_start as u16,
+        layout.status_row,
+        &session_print,
+        Color::Rgb { r: 150, g: 180, b: 255 },
+        STATUS_BG,
+    );
+    
+    draw_string(
+        buffer,
+        (right_start + session_print.len()) as u16,
+        layout.status_row,
+        &time_print,
+        STATUS_ACCENT,
+        STATUS_BG,
+    );
 
-    // Fill remaining space
-    let used = right_start + right_widgets_len;
-    if used < layout.width as usize {
-        queue!(stdout, Print(" ".repeat(layout.width as usize - used)))?;
-    }
-
-    queue!(stdout, ResetColor)
+    Ok(())
 }

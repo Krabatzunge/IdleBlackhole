@@ -1,9 +1,10 @@
 /// Research tree rendering and navigation
-use crossterm::{cursor, queue, style::*};
-use std::io::{self, StdoutLock};
+use crossterm::style::Color;
+use std::io;
 
 use crate::data::currency::CurrencyType;
 use crate::data::research::{ResearchNode, ResearchTree};
+use crate::rendering::{draw_box_border, draw_char, draw_rect, draw_string, FrameBuffer};
 use crate::state::game_state::GameState;
 use crate::layout::Layout;
 use crate::theme::CONTENT_BG;
@@ -112,7 +113,7 @@ pub enum Direction {
 
 /// Render the research tree
 pub fn render_research_tree(
-    stdout: &mut StdoutLock<'_>,
+    buffer: &mut FrameBuffer,
     layout: &Layout,
     tree: &ResearchTree,
     view: &ResearchTreeView,
@@ -123,7 +124,7 @@ pub fn render_research_tree(
     }
     
     // Draw currency bar at the top
-    draw_currency_bar(stdout, layout, game_state)?;
+    draw_currency_bar(buffer, layout, game_state)?;
     
     // Adjust layout to account for currency bar (1 line + 1 spacing)
     let tree_top = layout.content_top + 2;
@@ -182,7 +183,7 @@ pub fn render_research_tree(
             for child_id in &node.children {
                 if let Some(child_node) = tree.get_node(child_id) {
                     if let Some((child_x, child_y)) = get_node_screen_pos(child_node, view, center_x, center_y, cell_width, cell_height) {
-                        draw_connection(stdout, layout, node_x, node_y, child_x, child_y, node.unlocked, &junctions)?;
+                        draw_connection(buffer, layout, node_x, node_y, child_x, child_y, node.unlocked, &junctions)?;
                     }
                 }
             }
@@ -193,14 +194,14 @@ pub fn render_research_tree(
     for node in tree.nodes.values() {
         if let Some((node_x, node_y)) = get_node_screen_pos(node, view, center_x, center_y, cell_width, cell_height) {
             let is_selected = view.selected_node_id.as_ref() == Some(&node.id);
-            draw_node(stdout, layout, node, node_x, node_y, is_selected, game_state)?;
+            draw_node(buffer, layout, node, node_x, node_y, is_selected, game_state)?;
         }
     }
     
     // Draw tooltip for selected node
     if let Some(selected_id) = &view.selected_node_id {
         if let Some(selected_node) = tree.get_node(selected_id) {
-            draw_tooltip(stdout, layout, selected_node, center_x, center_y, game_state)?;
+            draw_tooltip(buffer, layout, selected_node, center_x, center_y, game_state)?;
         }
     }
     
@@ -231,7 +232,7 @@ fn get_node_screen_pos(
 
 /// Draw a connection line between two nodes with proper corners and junctions
 fn draw_connection(
-    stdout: &mut StdoutLock<'_>,
+    buffer: &mut FrameBuffer,
     layout: &Layout,
     x1: u16,
     y1: u16,
@@ -261,14 +262,7 @@ fn draw_connection(
             if y >= layout.content_top && y < layout.content_top + layout.content_height
                 && center_x1 >= layout.content_left && center_x1 < layout.content_left + layout.content_width
             {
-                queue!(
-                    stdout,
-                    cursor::MoveTo(center_x1, y),
-                    SetBackgroundColor(CONTENT_BG),
-                    SetForegroundColor(color),
-                    Print("│"),
-                    ResetColor
-                )?;
+                draw_char(buffer, center_x1, y, '│', color, CONTENT_BG);
             }
         }
         return Ok(());
@@ -283,14 +277,7 @@ fn draw_connection(
         if y >= layout.content_top && y < layout.content_top + layout.content_height
             && center_x1 >= layout.content_left && center_x1 < layout.content_left + layout.content_width
         {
-            queue!(
-                stdout,
-                cursor::MoveTo(center_x1, y),
-                SetBackgroundColor(CONTENT_BG),
-                SetForegroundColor(color),
-                Print("│"),
-                ResetColor
-            )?;
+            draw_char(buffer, center_x1, y, '│', color, CONTENT_BG);
         }
     }
     
@@ -305,23 +292,16 @@ fn draw_connection(
             // This is a T-junction at parent position
             // Use ├ for branching right, ┤ for branching left
             if going_right {
-                "├" // T-junction branching right
+                '├' // T-junction branching right
             } else {
-                "┤" // T-junction branching left
+                '┤' // T-junction branching left
             }
         } else {
             // Use rounded corner: ╰ for going right, ╯ for going left
-            if going_right { "╰" } else { "╯" }
+            if going_right { '╰' } else { '╯' }
         };
         
-        queue!(
-            stdout,
-            cursor::MoveTo(center_x1, mid_y),
-            SetBackgroundColor(CONTENT_BG),
-            SetForegroundColor(color),
-            Print(corner_char),
-            ResetColor
-        )?;
+        draw_char(buffer, center_x1, mid_y, corner_char, color, CONTENT_BG);
     }
     
     // Draw horizontal line
@@ -331,14 +311,7 @@ fn draw_connection(
         if mid_y >= layout.content_top && mid_y < layout.content_top + layout.content_height
             && x >= layout.content_left && x < layout.content_left + layout.content_width
         {
-            queue!(
-                stdout,
-                cursor::MoveTo(x, mid_y),
-                SetBackgroundColor(CONTENT_BG),
-                SetForegroundColor(color),
-                Print("─"),
-                ResetColor
-            )?;
+            draw_char(buffer, x, mid_y, '─', color, CONTENT_BG);
         }
     }
     
@@ -347,16 +320,9 @@ fn draw_connection(
         && center_x2 >= layout.content_left && center_x2 < layout.content_left + layout.content_width
     {
         // Use rounded corner: ╮ for coming from left, ╭ for coming from right
-        let corner_char = if going_right { "╮" } else { "╭" };
+        let corner_char = if going_right { '╮' } else { '╭' };
         
-        queue!(
-            stdout,
-            cursor::MoveTo(center_x2, mid_y),
-            SetBackgroundColor(CONTENT_BG),
-            SetForegroundColor(color),
-            Print(corner_char),
-            ResetColor
-        )?;
+        draw_char(buffer, center_x2, mid_y, corner_char, color, CONTENT_BG);
     }
     
     // Draw vertical line from midpoint to node2
@@ -364,14 +330,7 @@ fn draw_connection(
         if y >= layout.content_top && y < layout.content_top + layout.content_height
             && center_x2 >= layout.content_left && center_x2 < layout.content_left + layout.content_width
         {
-            queue!(
-                stdout,
-                cursor::MoveTo(center_x2, y),
-                SetBackgroundColor(CONTENT_BG),
-                SetForegroundColor(color),
-                Print("│"),
-                ResetColor
-            )?;
+            draw_char(buffer, center_x2, y, '│', color, CONTENT_BG);
         }
     }
     
@@ -380,7 +339,7 @@ fn draw_connection(
 
 /// Draw a research node
 fn draw_node(
-    stdout: &mut StdoutLock<'_>,
+    buffer: &mut FrameBuffer,
     layout: &Layout,
     node: &ResearchNode,
     x: u16,
@@ -460,44 +419,20 @@ fn draw_node(
                         
                         if let Some(icon_color) = icon_pattern[icon_row][icon_col] {
                             // Draw colored pixel
-                            queue!(
-                                stdout,
-                                cursor::MoveTo(draw_x, draw_y),
-                                SetBackgroundColor(icon_color),
-                                Print(" "),
-                                ResetColor
-                            )?;
+                            draw_char(buffer, draw_x, draw_y, ' ', icon_color, icon_color);
                         } else {
                             // Draw background
-                            queue!(
-                                stdout,
-                                cursor::MoveTo(draw_x, draw_y),
-                                SetBackgroundColor(bg_color),
-                                Print(" "),
-                                ResetColor
-                            )?;
+                            draw_char(buffer, draw_x, draw_y, ' ', bg_color, bg_color);
                         }
                     }
                     // Background fill (other inner areas)
                     else if i > 0 && i < 3 && j > 0 && j < 8 {
-                        queue!(
-                            stdout,
-                            cursor::MoveTo(draw_x, draw_y),
-                            SetBackgroundColor(bg_color),
-                            Print(" "),
-                            ResetColor
-                        )?;
+                        draw_char(buffer, draw_x, draw_y, ' ', bg_color, bg_color);
                     }
                     // Border (needs bg_color for top/bottom to make icon pattern work)
                     else {
-                        queue!(
-                            stdout,
-                            cursor::MoveTo(draw_x, draw_y),
-                            SetBackgroundColor(if i == 0 || i == 3 { bg_color } else { CONTENT_BG }),
-                            SetForegroundColor(border_color),
-                            Print(ch),
-                            ResetColor
-                        )?;
+                        let border_bg = if i == 0 || i == 3 { bg_color } else { CONTENT_BG };
+                        draw_char(buffer, draw_x, draw_y, ch, border_color, border_bg);
                     }
                 }
             }
@@ -509,7 +444,7 @@ fn draw_node(
 
 /// Draw tooltip above selected node
 fn draw_tooltip(
-    stdout: &mut StdoutLock<'_>,
+    buffer: &mut FrameBuffer,
     layout: &Layout,
     node: &ResearchNode,
     center_x: u16,
@@ -549,16 +484,19 @@ fn draw_tooltip(
     let mut current_y = tooltip_y;
     
     // Top border with decorative corners
-    queue!(
-        stdout,
-        cursor::MoveTo(tooltip_x, current_y),
-        SetBackgroundColor(bg_medium),
-        SetForegroundColor(border_color),
-        Print("█"),
-        Print("▀".repeat(tooltip_width.saturating_sub(2) as usize)),
-        Print("█"),
-        ResetColor
-    )?;
+    let mut current_x = tooltip_x;
+    draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
+    current_x += 1;
+    draw_string(
+        buffer,
+        current_x,
+        current_y,
+        &"▀".repeat(tooltip_width.saturating_sub(2) as usize),
+        border_color,
+        bg_medium,
+    );
+    current_x += tooltip_width.saturating_sub(2);
+    draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
     current_y += 1;
     
     // Title row: name (centered)
@@ -566,65 +504,90 @@ fn draw_tooltip(
     let title_padding_left = title_padding_total / 2;
     let title_padding_right = title_padding_total - title_padding_left;
     
-    queue!(
-        stdout,
-        cursor::MoveTo(tooltip_x, current_y),
-        SetBackgroundColor(bg_medium),
-        SetForegroundColor(border_color),
-        Print("█"),
-        SetForegroundColor(title_color),
-        Print(" ".repeat(title_padding_left as usize)),
-        Print(&node.name),
-        Print(" ".repeat(title_padding_right as usize)),
-        SetForegroundColor(border_color),
-        Print("█"),
-        ResetColor
-    )?;
+    current_x = tooltip_x;
+    draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
+    current_x += 1;
+    draw_string(
+        buffer,
+        current_x,
+        current_y,
+        &" ".repeat(title_padding_left as usize),
+        title_color,
+        bg_medium,
+    );
+    current_x += title_padding_left;
+    draw_string(buffer, current_x, current_y, &node.name, title_color, bg_medium);
+    current_x += node.name.len() as u16;
+    draw_string(
+        buffer,
+        current_x,
+        current_y,
+        &" ".repeat(title_padding_right as usize),
+        title_color,
+        bg_medium,
+    );
+    current_x += title_padding_right;
+    draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
     current_y += 1;
     
     // Separator
-    queue!(
-        stdout,
-        cursor::MoveTo(tooltip_x, current_y),
-        SetBackgroundColor(bg_medium),
-        SetForegroundColor(border_color),
-        Print("█"),
-        Print("─".repeat(tooltip_width.saturating_sub(2) as usize)),
-        Print("█"),
-        ResetColor
-    )?;
+    current_x = tooltip_x;
+    draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
+    current_x += 1;
+    draw_string(
+        buffer,
+        current_x,
+        current_y,
+        &"─".repeat(tooltip_width.saturating_sub(2) as usize),
+        border_color,
+        bg_medium,
+    );
+    current_x += tooltip_width.saturating_sub(2);
+    draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
     current_y += 1;
     
     // Description lines
     for line in wrapped_lines {
         let line_padding = tooltip_width.saturating_sub(line.len() as u16 + 4);
-        queue!(
-            stdout,
-            cursor::MoveTo(tooltip_x, current_y),
-            SetBackgroundColor(bg_medium),
-            SetForegroundColor(border_color),
-            Print("█"),
-            SetForegroundColor(text_color),
-            Print(&format!(" {} ", line)),
-            Print(" ".repeat(line_padding as usize)),
-            SetForegroundColor(border_color),
-            Print("█"),
-            ResetColor
-        )?;
+        current_x = tooltip_x;
+        draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
+        current_x += 1;
+        draw_string(
+            buffer,
+            current_x,
+            current_y,
+            &format!(" {} ", line),
+            text_color,
+            bg_medium,
+        );
+        current_x += line.len() as u16 + 2;
+        draw_string(
+            buffer,
+            current_x,
+            current_y,
+            &" ".repeat(line_padding as usize),
+            text_color,
+            bg_medium,
+        );
+        current_x += line_padding;
+        draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
         current_y += 1;
     }
     
     // Separator before cost
-    queue!(
-        stdout,
-        cursor::MoveTo(tooltip_x, current_y),
-        SetBackgroundColor(bg_medium),
-        SetForegroundColor(border_color),
-        Print("█"),
-        Print("─".repeat(tooltip_width.saturating_sub(2) as usize)),
-        Print("█"),
-        ResetColor
-    )?;
+    current_x = tooltip_x;
+    draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
+    current_x += 1;
+    draw_string(
+        buffer,
+        current_x,
+        current_y,
+        &"─".repeat(tooltip_width.saturating_sub(2) as usize),
+        border_color,
+        bg_medium,
+    );
+    current_x += tooltip_width.saturating_sub(2);
+    draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
     current_y += 1;
     
     // Cost/Status row
@@ -648,33 +611,46 @@ fn draw_tooltip(
     let status_padding_left = status_padding_total / 2;
     let status_padding_right = status_padding_total - status_padding_left;
     
-    queue!(
-        stdout,
-        cursor::MoveTo(tooltip_x, current_y),
-        SetBackgroundColor(bg_medium),
-        SetForegroundColor(border_color),
-        Print("█"),
-        Print(" ".repeat(status_padding_left as usize)),
-        SetForegroundColor(status_color),
-        Print(&status_text),
-        SetForegroundColor(border_color),
-        Print(" ".repeat(status_padding_right as usize)),
-        Print("█"),
-        ResetColor
-    )?;
+    current_x = tooltip_x;
+    draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
+    current_x += 1;
+    draw_string(
+        buffer,
+        current_x,
+        current_y,
+        &" ".repeat(status_padding_left as usize),
+        border_color,
+        bg_medium,
+    );
+    current_x += status_padding_left;
+    draw_string(buffer, current_x, current_y, &status_text, status_color, bg_medium);
+    current_x += status_text.len() as u16 - 2;
+    draw_string(
+        buffer,
+        current_x,
+        current_y,
+        &" ".repeat(status_padding_right as usize),
+        border_color,
+        bg_medium,
+    );
+    current_x += status_padding_right;
+    draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
     current_y += 1;
     
     // Bottom border
-    queue!(
-        stdout,
-        cursor::MoveTo(tooltip_x, current_y),
-        SetBackgroundColor(bg_medium),
-        SetForegroundColor(border_color),
-        Print("█"),
-        Print("▄".repeat(tooltip_width.saturating_sub(2) as usize)),
-        Print("█"),
-        ResetColor
-    )?;
+    current_x = tooltip_x;
+    draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
+    current_x += 1;
+    draw_string(
+        buffer,
+        current_x,
+        current_y,
+        &"▄".repeat(tooltip_width.saturating_sub(2) as usize),
+        border_color,
+        bg_medium,
+    );
+    current_x += tooltip_width.saturating_sub(2);
+    draw_char(buffer, current_x, current_y, '█', border_color, bg_medium);
     
     Ok(())
 }
@@ -731,7 +707,7 @@ fn wrap_text(text: &str, max_width: usize) -> Vec<String> {
 
 /// Draw compact currency bar at the top of the research screen
 fn draw_currency_bar(
-    stdout: &mut StdoutLock<'_>,
+    buffer: &mut FrameBuffer,
     layout: &Layout,
     game_state: &GameState,
 ) -> io::Result<()> {
@@ -752,30 +728,105 @@ fn draw_currency_bar(
     // Center the display
     let bar_x = layout.content_left + (layout.content_width.saturating_sub(display.len() as u16) / 2);
     
-    queue!(
-        stdout,
-        cursor::MoveTo(bar_x, bar_y),
-        SetBackgroundColor(CONTENT_BG),
-        SetForegroundColor(CurrencyType::Energy.color()),
-        Print(format!(" {} ", CurrencyType::Energy.icon())),
-        SetForegroundColor(Color::Rgb { r: 220, g: 230, b: 255 }),
-        Print("ENERGY"),
-        SetForegroundColor(Color::Rgb { r: 150, g: 120, b: 200 }),
-        Print(" ▸ "),
-        SetForegroundColor(Color::Rgb { r: 255, g: 255, b: 255 }),
-        Print(&energy_value),
-        SetForegroundColor(Color::Rgb { r: 80, g: 90, b: 120 }),
-        Print("    "),
-        SetForegroundColor(CurrencyType::Matter.color()),
-        Print(format!("{} ", CurrencyType::Matter.icon())),
-        SetForegroundColor(Color::Rgb { r: 220, g: 200, b: 255 }),
-        Print("MATTER"),
-        SetForegroundColor(Color::Rgb { r: 150, g: 120, b: 200 }),
-        Print(" ▸ "),
-        SetForegroundColor(Color::Rgb { r: 255, g: 255, b: 255 }),
-        Print(&matter_value),
-        ResetColor
-    )?;
+    let mut current_x = bar_x;
+    
+    // Energy icon
+    draw_string(
+        buffer,
+        current_x,
+        bar_y,
+        &format!(" {} ", CurrencyType::Energy.icon()),
+        CurrencyType::Energy.color(),
+        CONTENT_BG,
+    );
+    current_x += 3;
+    
+    // ENERGY label
+    draw_string(
+        buffer,
+        current_x,
+        bar_y,
+        "ENERGY",
+        Color::Rgb { r: 220, g: 230, b: 255 },
+        CONTENT_BG,
+    );
+    current_x += 6;
+    
+    // Arrow
+    draw_string(
+        buffer,
+        current_x,
+        bar_y,
+        " ▸ ",
+        Color::Rgb { r: 150, g: 120, b: 200 },
+        CONTENT_BG,
+    );
+    current_x += 3;
+    
+    // Energy value
+    draw_string(
+        buffer,
+        current_x,
+        bar_y,
+        &energy_value,
+        Color::Rgb { r: 255, g: 255, b: 255 },
+        CONTENT_BG,
+    );
+    current_x += energy_value.len() as u16;
+    
+    // Spacing
+    draw_string(
+        buffer,
+        current_x,
+        bar_y,
+        "    ",
+        Color::Rgb { r: 80, g: 90, b: 120 },
+        CONTENT_BG,
+    );
+    current_x += 4;
+    
+    // Matter icon
+    draw_string(
+        buffer,
+        current_x,
+        bar_y,
+        &format!("{} ", CurrencyType::Matter.icon()),
+        CurrencyType::Matter.color(),
+        CONTENT_BG,
+    );
+    current_x += 2;
+    
+    // MATTER label
+    draw_string(
+        buffer,
+        current_x,
+        bar_y,
+        "MATTER",
+        Color::Rgb { r: 220, g: 200, b: 255 },
+        CONTENT_BG,
+    );
+    current_x += 6;
+    
+    // Arrow
+    draw_string(
+        buffer,
+        current_x,
+        bar_y,
+        " ▸ ",
+        Color::Rgb { r: 150, g: 120, b: 200 },
+        CONTENT_BG,
+    );
+    current_x += 3;
+    
+    // Matter value
+    draw_string(
+        buffer,
+        current_x,
+        bar_y,
+        &matter_value,
+        Color::Rgb { r: 255, g: 255, b: 255 },
+        CONTENT_BG,
+    );
     
     Ok(())
 }

@@ -1,11 +1,13 @@
 mod app;
 mod data;
 mod layout;
+mod rendering;
 mod theme;
 mod ui;
 mod view;
 mod state;
 mod discord_presence;
+mod typo;
 
 use app::App;
 use crossterm::{
