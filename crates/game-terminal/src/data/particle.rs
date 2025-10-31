@@ -1,12 +1,6 @@
 use crossterm::style::Color;
 
-use crate::{
-    data::{self, research},
-    state::{
-        big_number::BigNumber,
-        game_state::{self, GameState},
-    },
-};
+use crate::state::{big_number::BigNumber, game_state::GameState};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ParticleRequirement {
@@ -92,7 +86,9 @@ impl ParticleTier {
     pub fn get_requirement_text(&self, game_state: &GameState) -> String {
         for req in self.requirements {
             let owned = game_state.get_tier_particles(req.tier);
-            if (owned.mantissa < req.amount.mantissa && owned.exponent == req.amount.exponent) || owned.exponent < req.amount.exponent {
+            if (owned.mantissa < req.amount.mantissa && owned.exponent == req.amount.exponent)
+                || owned.exponent < req.amount.exponent
+            {
                 return format!("Req: {} T{}", req.amount.subtract(&owned), req.tier + 1);
             }
         }
@@ -177,7 +173,7 @@ pub const PARTICLE_TIERS: [ParticleTier; 8] = [
         particle_locks: &[],
         requirements: &[ParticleRequirement {
             tier: 2,
-            amount: BigNumber::from_f64_const(15.0)
+            amount: BigNumber::from_f64_const(15.0),
         }],
     },
     ParticleTier {
@@ -195,7 +191,7 @@ pub const PARTICLE_TIERS: [ParticleTier; 8] = [
         }],
         requirements: &[ParticleRequirement {
             tier: 3,
-            amount: BigNumber::from_f64_const(50.0)
+            amount: BigNumber::from_f64_const(50.0),
         }],
     },
     ParticleTier {
@@ -231,7 +227,7 @@ pub const PARTICLE_TIERS: [ParticleTier; 8] = [
         }],
         requirements: &[ParticleRequirement {
             tier: 5,
-            amount: BigNumber::from_f64_const(150.0)
+            amount: BigNumber::from_f64_const(150.0),
         }],
     },
     ParticleTier {

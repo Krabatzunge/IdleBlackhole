@@ -118,7 +118,22 @@ impl App {
     }
 
     pub fn run(&mut self) -> io::Result<()> {
+        // Frame rate limiter - ensures consistent ~60 FPS regardless of input events
+        let frame_duration = Duration::from_millis(16); // ~62.5 FPS (close to 60)
+        let mut last_frame_time = std::time::Instant::now();
+        
         while self.running {
+            // Calculate time for this frame
+            let now = std::time::Instant::now();
+            let elapsed = now.duration_since(last_frame_time);
+            
+            // Sleep if we're running ahead of schedule
+            if elapsed < frame_duration {
+                std::thread::sleep(frame_duration - elapsed);
+            }
+            last_frame_time = std::time::Instant::now();
+            
+            // Main game loop
             self.render()?;
             self.handle_input()?;
             self.update();
@@ -248,7 +263,9 @@ impl App {
     }
 
     fn handle_input(&mut self) -> io::Result<()> {
-        if event::poll(Duration::from_millis(60))? {
+        // Consume ALL available events without blocking (poll with 0ms timeout)
+        // This prevents mouse move events from flooding the queue
+        while event::poll(Duration::from_millis(0))? {
             match event::read()? {
                 Event::Mouse(mouse_event) => {
                     // Handle mouse events
@@ -259,6 +276,7 @@ impl App {
                             self.execute_action(action)?;
                         }
                     }
+                    // Note: MouseEventKind::Moved and other events are silently consumed
                 }
                 Event::Key(KeyEvent { code, .. }) => {
                     // Handle quit dialog input separately
@@ -412,36 +430,7 @@ impl App {
                         // Purchase research node
                         if self.current_view() == View::Research {
                             if let Some(selected_id) = &self.research_view.selected_node_id.clone() {
-                                if let Some(node) = self.game_state.research_tree.get_node(selected_id) {
-                                    // Check if we can unlock
-                                    if !node.unlocked && self.game_state.research_tree.can_unlock_node(selected_id) {
-                                        let node_cost = node.cost.clone();
-                                        let node_currency = node.currency;
-                                        
-                                        let can_afford = match node_currency {
-                                            crate::data::currency::CurrencyType::Energy => {
-                                                self.game_state.energy.can_afford(&node_cost)
-                                            }
-                                            crate::data::currency::CurrencyType::Matter => {
-                                                self.game_state.matter.can_afford(&node_cost)
-                                            }
-                                        };
-                                        
-                                        if can_afford {
-                                            // Spend currency
-                                            match node_currency {
-                                                crate::data::currency::CurrencyType::Energy => {
-                                                    self.game_state.energy = self.game_state.energy.subtract(&node_cost);
-                                                }
-                                                crate::data::currency::CurrencyType::Matter => {
-                                                    self.game_state.spend_matter(&node_cost);
-                                                }
-                                            }
-                                            // Unlock the node
-                                            self.game_state.research_tree.unlock_node(selected_id);
-                                        }
-                                    }
-                                }
+                                self.execute_unlock_current_research(&selected_id)?;
                             }
                         }
                     }
@@ -491,39 +480,7 @@ impl App {
                 }
             }
             GameAction::UnlockResearch(node_id) => {
-                if self.current_view() == View::Research {
-                    // Get node info
-                    if let Some(node) = self.game_state.research_tree.nodes.get(&node_id) {
-                        if !node.unlocked {
-                            let node_cost = node.cost.clone();
-                            let node_currency = node.currency;
-                            
-                            // Check if can afford
-                            let can_afford = match node_currency {
-                                crate::data::currency::CurrencyType::Energy => {
-                                    self.game_state.energy.can_afford(&node_cost)
-                                }
-                                crate::data::currency::CurrencyType::Matter => {
-                                    self.game_state.matter.can_afford(&node_cost)
-                                }
-                            };
-                            
-                            if can_afford {
-                                // Spend currency
-                                match node_currency {
-                                    crate::data::currency::CurrencyType::Energy => {
-                                        self.game_state.energy = self.game_state.energy.subtract(&node_cost);
-                                    }
-                                    crate::data::currency::CurrencyType::Matter => {
-                                        self.game_state.spend_matter(&node_cost);
-                                    }
-                                }
-                                // Unlock the node
-                                self.game_state.research_tree.unlock_node(&node_id);
-                            }
-                        }
-                    }
-                }
+                self.execute_unlock_current_research(&node_id)?;
             }
             GameAction::ScrollResearchUp => {
                 if self.current_view() == View::Research {
@@ -549,11 +506,49 @@ impl App {
         Ok(())
     }
 
+    fn execute_unlock_current_research(&mut self, node_id: &str) -> io::Result<()> {
+        if self.current_view() == View::Research {
+            if let Some(node) = self.game_state.research_tree.get_node(node_id) {
+                // Check if we can unlock
+                if !node.unlocked && self.game_state.research_tree.can_unlock_node(node_id) {
+                    let node_cost = node.cost.clone();
+                    let node_currency = node.currency;
+                    
+                    let can_afford = match node_currency {
+                        crate::data::currency::CurrencyType::Energy => {
+                            self.game_state.energy.can_afford(&node_cost)
+                        }
+                        crate::data::currency::CurrencyType::Matter => {
+                            self.game_state.matter.can_afford(&node_cost)
+                        }
+                    };
+                    
+                    if can_afford {
+                        // Spend currency
+                        match node_currency {
+                            crate::data::currency::CurrencyType::Energy => {
+                                self.game_state.energy = self.game_state.energy.subtract(&node_cost);
+                            }
+                            crate::data::currency::CurrencyType::Matter => {
+                                self.game_state.spend_matter(&node_cost);
+                            }
+                        }
+                        // Unlock the node
+                        self.game_state.research_tree.unlock_node(node_id);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn update(&mut self) {
+        let now = std::time::Instant::now();
+        
+        // Increment tick counter (frame counter for animations)
         self.tick = self.tick.wrapping_add(1);
         
         // Update time-based feeding system
-        let now = std::time::Instant::now();
         let delta = now.duration_since(self.last_update_time).as_secs_f64();
         self.last_update_time = now;
         
@@ -575,20 +570,20 @@ impl App {
         let (min_radius, max_radius) = self.radius_bounds();
 
         for particle in &mut self.particles {
-            // Update orbital position
-            particle.angle += particle.angular_velocity;
+            // Update orbital position (scaled down for smoother, slower animation)
+            particle.angle += particle.angular_velocity * 0.3; // Reduced from 1.0 to 0.3
             if particle.angle > 2.0 * PI {
                 particle.angle -= 2.0 * PI;
             }
 
-            // Particles gradually spiral inward (accretion)
-            particle.radius *= 0.992;
+            // Particles gradually spiral inward (accretion) - slower rate
+            particle.radius *= 0.9995; // Reduced from 0.992 to 0.9995
 
             // As particles get closer, they orbit faster (conservation of angular momentum)
-            particle.angular_velocity *= 1.002;
+            particle.angular_velocity *= 1.0005; // Reduced from 1.002 to 1.0005
 
-            // Update brightness pulsing
-            particle.brightness = (particle.brightness + 0.05).min(1.0);
+            // Update brightness pulsing (slower)
+            particle.brightness = (particle.brightness + 0.02).min(1.0); // Reduced from 0.05 to 0.02
 
             // Check if particle crossed event horizon
             if particle.radius < min_radius {

@@ -32,7 +32,7 @@ pub fn render_black_hole(
     let blackhole_top = layout.content_top + ui_height;
 
     // Render game stats UI at the top
-    render_game_ui(buffer, click_handler, layout, game_state)?;
+    render_game_ui(buffer, click_handler, layout, tick, game_state)?;
 
     let center_x = layout.content_left as f32 + (layout.content_width as f32 / 2.0);
     let center_y = blackhole_top as f32 + ((layout.content_height - ui_height) as f32 / 2.0);
@@ -228,6 +228,7 @@ fn render_game_ui(
     buffer: &mut FrameBuffer,
     click_handler: &mut ClickHandler,
     layout: &Layout,
+    tick: u64,
     game_state: &GameState,
 ) -> io::Result<()> {
     if layout.content_width < 70 {
@@ -641,12 +642,17 @@ fn render_game_ui(
         draw_string(buffer, text_start_x, bar_y, text_left, SIDEBAR_TEXT, SIDEBAR_HIGHLIGHT_BG);
         draw_string(buffer, text_start_x + text_left.len() as u16, bar_y, text_right, SIDEBAR_TEXT, Color::Rgb { r: 20, g: 25, b: 30 });
     } else {
-        // Full progress - render all text on filled background
+        // Full progress - render all text on filled background with blinking animation
         let buy_text = "CONVERT INTO WHITE MATTER [SPACE]";
         let text_start_x = bar_x + 1 + (bar_width as u16 / 2).saturating_sub((buy_text.len() as u16) / 2);
 
-        // Use accent color for the text
-        let text_color = TITLE_ACCENT;
+        // Use accent color for the text with blinking effect based on tick
+        // Blink every 30 frames (~0.5 seconds at 60 FPS)
+        let text_color = if (tick / 30) % 2 == 0 {
+            TITLE_ACCENT // Bright
+        } else {
+            Color::Rgb { r: 255, g: 255, b: 255 } // Dimmed
+        };
         
         draw_string(buffer, text_start_x, bar_y, &buy_text, text_color, SIDEBAR_HIGHLIGHT_BG);
     }

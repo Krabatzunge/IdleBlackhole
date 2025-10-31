@@ -38,7 +38,7 @@ pub struct GameState {
 impl GameState {
     pub fn new() -> Self {
         Self {
-            energy: BigNumber::from_f64(10.0), // Start with enough for first particle
+            energy: BigNumber::from_f64(1100000.0), // Start with enough for first particle
             matter: BigNumber::zero(),
             particles_tier1: BigNumber::zero(),
             particles_tier2: BigNumber::zero(),
