@@ -47,7 +47,6 @@ impl App {
         let rng = StdRng::seed_from_u64(0x1D1E_B10C);
         
         let game_state = GameState::new();
-        //let research_tree = crate::data::research::create_initial_research_tree();
         
         let mut research_view = ResearchTreeView::new();
         research_view.initialize(&game_state.research_tree);
@@ -176,7 +175,7 @@ impl App {
         let buffer = self.renderer.get_current_frame_mut();
         let click_handler = &mut self.click_handler;
 
-        // Render UI components to buffer (now with click registration)
+        // Render UI components to buffer
         ui::title::render_title(buffer, &layout, active_label)?;
         ui::sidebar::render_sidebar(buffer, click_handler, &layout, menu_items, selected_index)?;
         
@@ -272,7 +271,6 @@ impl App {
                     if let MouseEventKind::Down(MouseButton::Left) = mouse_event.kind {
                         // Get the action from click handler
                         if let Some(action) = self.click_handler.handle_click(mouse_event.column, mouse_event.row) {
-                            // Execute the action
                             self.execute_action(action)?;
                         }
                     }
@@ -283,11 +281,9 @@ impl App {
                     if self.show_quit_dialog {
                     match code {
                         KeyCode::Char('y') | KeyCode::Char('Y') => {
-                            // Confirm quit
                             self.running = false;
                         }
                         KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                            // Cancel quit
                             self.show_quit_dialog = false;
                         }
                         _ => {}
@@ -298,7 +294,6 @@ impl App {
                 // Normal input handling
                 match code {
                     KeyCode::Char('q') | KeyCode::Esc => {
-                        // Show quit confirmation dialog
                         self.show_quit_dialog = true;
                     }
                     KeyCode::Up | KeyCode::Char('k') => {
@@ -404,30 +399,26 @@ impl App {
                         }
                     }
                     KeyCode::Char('b') | KeyCode::Char('B') => {
-                        // Upgrade black hole
                         if self.current_view() == View::BlackHole {
                             self.game_state.upgrade_blackhole();
                         }
                     }
                     KeyCode::Char('r') | KeyCode::Char('R') => {
-                        // Collect matter (prestige/reset)
                         if self.current_view() == View::BlackHole {
                             if self.game_state.can_collect_matter() && self.game_state.research_tree.is_unlocked("first_conversion") {
                                 self.game_state.collect_matter();
-                                // Sync particle count after reset
                                 self.sync_particle_count();
                             }
                         }
                     }
                     KeyCode::Char('c') | KeyCode::Char('C') => {
-                        // Manual click for energy
+                        // Manual click for energy for DEBUGGING
                         if self.current_view() == View::BlackHole {
                             use crate::state::big_number::BigNumber;
                             self.game_state.add_energy(BigNumber::from_f64(1.0));
                         }
                     }
                     KeyCode::Char(' ') => {
-                        // Purchase research node
                         if self.current_view() == View::Research {
                             if let Some(selected_id) = &self.research_view.selected_node_id.clone() {
                                 self.execute_unlock_current_research(&selected_id)?;
@@ -495,11 +486,9 @@ impl App {
                 }
             }
             GameAction::ConfirmQuit => {
-                // User clicked Yes in quit dialog
                 self.running = false;
             }
             GameAction::CancelQuit => {
-                // User clicked No in quit dialog
                 self.show_quit_dialog = false;
             }
         }
@@ -570,20 +559,20 @@ impl App {
         let (min_radius, max_radius) = self.radius_bounds();
 
         for particle in &mut self.particles {
-            // Update orbital position (scaled down for smoother, slower animation)
-            particle.angle += particle.angular_velocity * 0.3; // Reduced from 1.0 to 0.3
+            // Update orbital position
+            particle.angle += particle.angular_velocity * 0.3;
             if particle.angle > 2.0 * PI {
                 particle.angle -= 2.0 * PI;
             }
 
             // Particles gradually spiral inward (accretion) - slower rate
-            particle.radius *= 0.9995; // Reduced from 0.992 to 0.9995
+            particle.radius *= 0.9995;
 
             // As particles get closer, they orbit faster (conservation of angular momentum)
-            particle.angular_velocity *= 1.0005; // Reduced from 1.002 to 1.0005
+            particle.angular_velocity *= 1.0005;
 
             // Update brightness pulsing (slower)
-            particle.brightness = (particle.brightness + 0.02).min(1.0); // Reduced from 0.05 to 0.02
+            particle.brightness = (particle.brightness + 0.02).min(1.0);
 
             // Check if particle crossed event horizon
             if particle.radius < min_radius {
@@ -597,8 +586,8 @@ impl App {
         }
     }
     
-    /// Synchronize visual particle count with owned particles (max 200)
-    /// Distributes particles across tiers proportionally
+    // Synchronize visual particle count with owned particles (max 200)
+    // Distributes particles across tiers proportionally
     fn sync_particle_count(&mut self) {
         let total = self.game_state.total_particles_owned();
         let total_value = total.mantissa * 10_f64.powi(total.exponent);

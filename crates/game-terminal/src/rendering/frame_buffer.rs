@@ -1,6 +1,6 @@
 use super::Cell;
 
-/// 2D buffer representing the entire terminal screen.
+// 2D buffer representing the entire terminal screen.
 #[derive(Clone)]
 pub struct FrameBuffer {
     cells: Vec<Vec<Cell>>,  // [row][col]
@@ -9,27 +9,27 @@ pub struct FrameBuffer {
 }
 
 impl FrameBuffer {
-    /// Creates a new FrameBuffer with the specified dimensions.
+    // Creates a new FrameBuffer with the specified dimensions.
     pub fn new(width: u16, height: u16) -> Self {
         let cells = vec![vec![Cell::default(); width as usize]; height as usize];
         Self { cells, width, height }
     }
     
-    /// Resizes the buffer to new dimensions, clearing all content.
+    // Resizes the buffer to new dimensions, clearing all content.
     pub fn resize(&mut self, width: u16, height: u16) {
         self.width = width;
         self.height = height;
         self.cells = vec![vec![Cell::default(); width as usize]; height as usize];
     }
     
-    /// Sets a cell at the specified position. Bounds-checked.
+    // Sets a cell at the specified position. Bounds-checked.
     pub fn set_cell(&mut self, x: u16, y: u16, cell: Cell) {
         if x < self.width && y < self.height {
             self.cells[y as usize][x as usize] = cell;
         }
     }
     
-    /// Gets a cell at the specified position. Returns None if out of bounds.
+    // Gets a cell at the specified position. Returns None if out of bounds.
     pub fn get_cell(&self, x: u16, y: u16) -> Option<&Cell> {
         if x < self.width && y < self.height {
             Some(&self.cells[y as usize][x as usize])
@@ -38,7 +38,7 @@ impl FrameBuffer {
         }
     }
     
-    /// Clears the buffer by resetting all cells to default.
+    // Clears the buffer by resetting all cells to default.
     pub fn clear(&mut self) {
         for row in &mut self.cells {
             for cell in row {
@@ -47,12 +47,12 @@ impl FrameBuffer {
         }
     }
     
-    /// Gets the width of the buffer.
+    // Gets the width of the buffer.
     pub fn width(&self) -> u16 {
         self.width
     }
     
-    /// Gets the height of the buffer.
+    // Gets the height of the buffer.
     pub fn height(&self) -> u16 {
         self.height
     }

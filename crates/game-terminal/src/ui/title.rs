@@ -13,22 +13,17 @@ pub fn render_title(
     // Fill title bar background
     draw_rect(buffer, 0, 0, layout.width, 1, ' ', TITLE_TEXT, TITLE_BG);
 
-    // Create stylized title with decorative elements
     let mut x = 0;
     
-    // ◉ symbol
     draw_string(buffer, x, 0, " ◉ ", TITLE_ACCENT, TITLE_BG);
     x += 3;
     
-    // "IDLE BLACKHOLE"
     draw_string(buffer, x, 0, "IDLE BLACKHOLE", TITLE_TEXT, TITLE_BG);
     x += 14;
     
-    // ▸ divider
     draw_string(buffer, x, 0, " ▸ ", DIVIDER_GLOW, TITLE_BG);
     x += 3;
     
-    // Active label
     draw_string(buffer, x, 0, active_label, TITLE_ACCENT, TITLE_BG);
     x += active_label.len() as u16;
 

@@ -1,6 +1,6 @@
 use crossterm::style::Color;
 
-/// Represents a single terminal cell with all its display properties.
+// Represents a single terminal cell with all its display properties.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Cell {
     pub character: char,

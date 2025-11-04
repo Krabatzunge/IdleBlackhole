@@ -1,12 +1,12 @@
 use std::fmt;
 
-/// Large number representation for idle game values
+// Large number representation
 /// Can represent numbers up to ~10^308 using f64
 #[derive(Clone, Copy, Debug)]
 pub struct BigNumber {
-    /// Mantissa (the significant digits)
+    // Mantissa (the significant digits)
     pub mantissa: f64,
-    /// Exponent (power of 10)
+    // Exponent (power of 10)
     pub exponent: i32,
 }
 

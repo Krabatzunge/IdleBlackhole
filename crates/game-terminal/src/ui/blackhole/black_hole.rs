@@ -596,7 +596,6 @@ fn render_game_ui(
         return Ok(()); // White matter UI locked
     }
 
-    // Progress bar at the very bottom of the screen (static for now)
     let progress = ((game_state.energy.mantissa * 10_f64.powi(game_state.energy.exponent))/(WHITE_MATTER_ENERGY_THRESHOLD.mantissa * 10_f64.powi(WHITE_MATTER_ENERGY_THRESHOLD.exponent))).min(1.0).max(0.0);
     let bar_width = layout.content_width.saturating_sub(6) as usize;
     let filled = (progress * bar_width as f64) as usize;

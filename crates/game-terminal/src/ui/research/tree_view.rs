@@ -1,4 +1,3 @@
-/// Research tree rendering and navigation
 use crossterm::style::Color;
 use std::io;
 
@@ -10,12 +9,12 @@ use crate::state::game_state::GameState;
 use crate::layout::Layout;
 use crate::theme::CONTENT_BG;
 
-/// Research tree view state for navigation
+// Research tree view state for navigation
 pub struct ResearchTreeView {
-    /// Currently selected node ID
+    // Currently selected node ID
     pub selected_node_id: Option<String>,
     
-    /// Camera offset for centering (in grid cells)
+    // Camera offset for centering (in grid cells)
     pub camera_offset: (i32, i32), // (column_offset, row_offset)
 }
 
@@ -27,14 +26,14 @@ impl ResearchTreeView {
         }
     }
     
-    /// Initialize view with the first root node selected
+    // Initialize view with the first root node selected
     pub fn initialize(&mut self, tree: &ResearchTree) {
         if !tree.roots.is_empty() {
             self.selected_node_id = Some(tree.roots[0].clone());
         }
     }
     
-    /// Move selection in a direction (WASD)
+    // Move selection in a direction (WASD)
     pub fn move_selection(&mut self, tree: &ResearchTree, direction: Direction) {
         if let Some(current_id) = &self.selected_node_id {
             if let Some(current_node) = tree.get_node(current_id) {
@@ -59,7 +58,7 @@ impl ResearchTreeView {
         }
     }
     
-    /// Get the screen position for a node (relative to content area)
+    // Get the screen position for a node (relative to content area)
     fn get_screen_position(&self, node: &ResearchNode, layout: &Layout) -> Option<(u16, u16)> {
         // Grid cell size
         let cell_width = 8;
@@ -91,7 +90,7 @@ impl ResearchTreeView {
         }
     }
     
-    /// Update camera to center on selected node
+    // Update camera to center on selected node
     pub fn update_camera(&mut self, tree: &ResearchTree) {
         if let Some(selected_id) = &self.selected_node_id {
             if let Some(selected_node) = tree.get_node(selected_id) {
@@ -112,7 +111,7 @@ pub enum Direction {
     Right,
 }
 
-/// Render the research tree
+// Render the research tree
 pub fn render_research_tree(
     buffer: &mut FrameBuffer,
     click_handler: &mut ClickHandler,
@@ -210,7 +209,7 @@ pub fn render_research_tree(
     Ok(())
 }
 
-/// Get screen position for a node
+// Get screen position for a node
 fn get_node_screen_pos(
     node: &ResearchNode,
     view: &ResearchTreeView,
@@ -232,7 +231,7 @@ fn get_node_screen_pos(
     }
 }
 
-/// Draw a connection line between two nodes with proper corners and junctions
+// Draw a connection line between two nodes with proper corners and junctions
 fn draw_connection(
     buffer: &mut FrameBuffer,
     layout: &Layout,
@@ -339,7 +338,7 @@ fn draw_connection(
     Ok(())
 }
 
-/// Draw a research node
+// Draw a research node
 fn draw_node(
     buffer: &mut FrameBuffer,
     click_handler: &mut ClickHandler,
@@ -462,7 +461,7 @@ fn draw_node(
     Ok(())
 }
 
-/// Draw tooltip above selected node
+// Draw tooltip above selected node
 fn draw_tooltip(
     buffer: &mut FrameBuffer,
     layout: &Layout,
@@ -675,7 +674,7 @@ fn draw_tooltip(
     Ok(())
 }
 
-/// Wrap text to fit within a maximum width
+// Wrap text to fit within a maximum width
 fn wrap_text(text: &str, max_width: usize) -> Vec<String> {
     if max_width == 0 {
         return vec![text.to_string()];
@@ -725,7 +724,7 @@ fn wrap_text(text: &str, max_width: usize) -> Vec<String> {
     lines
 }
 
-/// Draw compact currency bar at the top of the research screen
+// Draw compact currency bar at the top of the research screen
 fn draw_currency_bar(
     buffer: &mut FrameBuffer,
     layout: &Layout,

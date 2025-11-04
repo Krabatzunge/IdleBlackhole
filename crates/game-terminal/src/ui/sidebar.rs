@@ -29,7 +29,7 @@ pub fn render_sidebar(
         SIDEBAR_BG,
     );
 
-    // Render menu items with improved styling
+    // Render menu items
     for (idx, item) in menu_items.iter().enumerate() {
         let row = layout.content_top.saturating_add(1 + (idx as u16) * 2);
         if row >= content_bottom {

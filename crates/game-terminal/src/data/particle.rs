@@ -19,7 +19,6 @@ pub struct TierLock {
 
 impl ParticleLock for TierLock {
     fn is_locked(&self, game_state: &GameState) -> bool {
-        // Implementation depends on your game state
         todo!()
     }
 }
@@ -43,7 +42,8 @@ impl ParticleLock for AllLock {
         true
     }
 }
-/// Particle tier definition
+
+// Particle tier definition
 #[derive(Clone, Copy, Debug)]
 pub struct ParticleTier {
     pub glyph: &'static str,

@@ -6,7 +6,7 @@ use crossterm::{
 };
 use std::io::{self, StdoutLock, Write};
 
-/// Manages frame buffers and differential rendering.
+// Manages frame buffers and differential rendering.
 pub struct BufferedRenderer {
     current_frame: FrameBuffer,
     previous_frame: Option<FrameBuffer>,
@@ -15,7 +15,7 @@ pub struct BufferedRenderer {
 }
 
 impl BufferedRenderer {
-    /// Creates a new BufferedRenderer with the specified terminal dimensions.
+    // Creates a new BufferedRenderer with the specified terminal dimensions.
     pub fn new(width: u16, height: u16) -> Self {
         Self {
             current_frame: FrameBuffer::new(width, height),
@@ -25,8 +25,8 @@ impl BufferedRenderer {
         }
     }
     
-    /// Resizes the renderer to new terminal dimensions.
-    /// Forces a full redraw on next flush.
+    // Resizes the renderer to new terminal dimensions.
+    // Forces a full redraw on next flush.
     pub fn resize(&mut self, width: u16, height: u16) {
         self.terminal_width = width;
         self.terminal_height = height;
@@ -34,20 +34,18 @@ impl BufferedRenderer {
         self.previous_frame = None; // Force full redraw after resize
     }
     
-    /// Gets a mutable reference to the current frame buffer for drawing.
+    // Gets a mutable reference to the current frame buffer for drawing.
     pub fn get_current_frame_mut(&mut self) -> &mut FrameBuffer {
         &mut self.current_frame
     }
     
-    /// Flushes the buffer by comparing with the previous frame and rendering only changes.
+    // Flushes the buffer by comparing with the previous frame and rendering only changes.
     pub fn flush(&mut self, stdout: &mut StdoutLock<'_>) -> io::Result<()> {
-        // Compare and render differences
         self.render_diff(stdout)?;
         
         // Swap buffers
         self.previous_frame = Some(self.current_frame.clone());
         
-        // Clear current frame for next render
         self.current_frame.clear();
         
         stdout.flush()

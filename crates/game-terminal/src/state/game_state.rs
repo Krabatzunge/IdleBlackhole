@@ -4,11 +4,10 @@ use crate::{
         static_state::{DEFY_RELATIVITY_CHANGE, EINSTEIN_WHO_CHANGE, ENERGY_TO_MATTER_COST, ENERGY_TO_MATTER_SCALE, RELATIVITY_EQUATION_CHANGE, START_FEEDING_INTERVAL, WHITE_MATTER_ENERGY_THRESHOLD},
     }
 };
-/// Game state management for Idle Blackhole
-/// Handles large numbers that can grow exponentially in idle games
+// Game state management
 use std::fmt;
 
-/// Main game state
+// Main game state
 pub struct GameState {
     pub energy: BigNumber,
     pub matter: BigNumber,
@@ -120,7 +119,7 @@ impl GameState {
         BigNumber::from_f64(raw_cost.ceil())
     }
 
-    /// Get required previous tier particles to unlock this tier
+    // Get required previous tier particles to unlock this tier
     pub fn get_tier_requirement(&self, tier: usize) -> BigNumber {
         if tier == 0 {
             return BigNumber::zero(); // First tier has no requirement
@@ -168,19 +167,19 @@ impl GameState {
         true
     }
 
-    /// Get cost for black hole upgrade
+    // Get cost for black hole upgrade
     pub fn get_blackhole_upgrade_cost(&self) -> BigNumber {
         let base_cost = 1000.0;
         let multiplier = 2.0_f64.powi(self.blackhole_level as i32);
         BigNumber::from_f64((base_cost * multiplier).ceil())
     }
 
-    /// Check if can afford black hole upgrade
+    // Check if can afford black hole upgrade
     pub fn can_upgrade_blackhole(&self) -> bool {
         self.energy.can_afford(&self.get_blackhole_upgrade_cost())
     }
 
-    /// Upgrade black hole (increases multiplier by 0.2)
+    // Upgrade black hole (increases multiplier by 0.2)
     pub fn upgrade_blackhole(&mut self) -> bool {
         if !self.can_upgrade_blackhole() {
             return false;
@@ -197,7 +196,7 @@ impl GameState {
         self.energy = self.energy.add(&amount);
     }
 
-    /// Get feeding interval (can be modified by research later)
+    // Get feeding interval (can be modified by research later)
     pub fn get_feeding_interval(&self) -> f64 {
         let interval = START_FEEDING_INTERVAL;
 
@@ -222,7 +221,7 @@ impl GameState {
         interval
     }
 
-    /// Update feeding timer and generate energy when interval is reached
+    // Update feeding timer and generate energy when interval is reached
     pub fn update_feeding(&mut self, delta_time: f64) {
         self.feeding_timer += delta_time;
 
@@ -248,7 +247,7 @@ impl GameState {
         }
     }
 
-    /// Get total energy per feeding interval (with multiplier applied)
+    // Get total energy per feeding interval (with multiplier applied)
     pub fn get_energy_per_interval(&self) -> f64 {
         let mut total = 0.0;
         for tier_idx in 0..8 {
@@ -259,17 +258,17 @@ impl GameState {
         total * self.blackhole_multiplier
     }
 
-    /// Get feeding progress as a percentage (0.0 to 1.0)
+    // Get feeding progress as a percentage (0.0 to 1.0)
     pub fn get_feeding_progress(&self) -> f64 {
         (self.feeding_timer / self.get_feeding_interval()).min(1.0)
     }
 
-    /// Add matter directly
+    // Add matter directly
     pub fn add_matter(&mut self, amount: BigNumber) {
         self.matter = self.matter.add(&amount);
     }
 
-    /// Spend matter
+    // Spend matter
     pub fn spend_matter(&mut self, amount: &BigNumber) -> bool {
         if self.matter.can_afford(amount) {
             self.matter = self.matter.subtract(amount);
@@ -279,8 +278,8 @@ impl GameState {
         }
     }
 
-    /// Calculate how much matter can be collected based on current energy
-    /// Formula: energy threshold increases exponentially
+    // Calculate how much matter can be collected based on current energy
+    // Formula: energy threshold increases exponentially
     pub fn calculate_matter_gain(&self) -> BigNumber {
         let energy_value = self.energy.mantissa * 10_f64.powi(self.energy.exponent);
 
@@ -297,18 +296,18 @@ impl GameState {
         BigNumber::from_f64(matter_count.max(0.0))
     }
 
-    /// Check if player can collect matter (has at least 1M energy)
+    // Check if player can collect matter (has at least 1M energy)
     pub fn can_collect_matter(&self) -> bool {
         let matter_gain = self.calculate_matter_gain();
         matter_gain.mantissa >= 1.0
     }
 
-    /// Perform matter collection (prestige/reset)
-    /// - Gain matter based on energy
-    /// - Reset energy to 10
-    /// - Reset all particles to 0
-    /// - Keep black hole level and multiplier
-    /// - Keep matter and research progress
+    // Perform matter collection (prestige/reset)
+    // - Gain matter based on energy
+    // - Reset energy to 10
+    // - Reset all particles to 0
+    // - Keep black hole level and multiplier
+    // - Keep matter and research progress
     pub fn collect_matter(&mut self) -> BigNumber {
         let matter_gain = self.calculate_matter_gain();
 
@@ -334,9 +333,7 @@ impl GameState {
 
         // Reset feeding timer
         self.feeding_timer = 0.0;
-
-        // Keep black hole upgrades and matter
-
+        
         matter_gain
     }
 }

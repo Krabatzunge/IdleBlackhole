@@ -1,4 +1,3 @@
-/// Data structures for game systems
 pub mod currency;
 pub mod research;
 

@@ -1,7 +1,7 @@
 use super::{Cell, FrameBuffer};
 use crossterm::style::Color;
 
-/// Draws a single character at the specified position.
+// Draws a single character at the specified position.
 pub fn draw_char(buffer: &mut FrameBuffer, x: u16, y: u16, ch: char, fg: Color, bg: Color) {
     buffer.set_cell(x, y, Cell {
         character: ch,
@@ -10,14 +10,14 @@ pub fn draw_char(buffer: &mut FrameBuffer, x: u16, y: u16, ch: char, fg: Color, 
     });
 }
 
-/// Draws a string starting at the specified position.
+// Draws a string starting at the specified position.
 pub fn draw_string(buffer: &mut FrameBuffer, x: u16, y: u16, text: &str, fg: Color, bg: Color) {
     for (i, ch) in text.chars().enumerate() {
         draw_char(buffer, x + i as u16, y, ch, fg, bg);
     }
 }
 
-/// Draws a filled rectangle with the specified character.
+// Draws a filled rectangle with the specified character.
 pub fn draw_rect(
     buffer: &mut FrameBuffer,
     x: u16,
@@ -35,7 +35,7 @@ pub fn draw_rect(
     }
 }
 
-/// Draws a box border using Unicode box-drawing characters.
+// Draws a box border using Unicode box-drawing characters.
 pub fn draw_box_border(
     buffer: &mut FrameBuffer,
     x: u16,

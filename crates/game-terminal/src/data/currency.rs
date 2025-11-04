@@ -1,4 +1,3 @@
-/// Currency types used in the game
 use crossterm::style::Color;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -8,7 +7,7 @@ pub enum CurrencyType {
 }
 
 impl CurrencyType {
-    /// Get the display name for the currency
+    // Get the display name for the currency
     pub fn name(&self) -> &str {
         match self {
             CurrencyType::Energy => "Energy",
@@ -16,7 +15,7 @@ impl CurrencyType {
         }
     }
     
-    /// Get the icon/symbol for the currency
+    // Get the icon/symbol for the currency
     pub fn icon(&self) -> char {
         match self {
             CurrencyType::Energy => '◉',
@@ -24,7 +23,7 @@ impl CurrencyType {
         }
     }
     
-    /// Get the color for the currency
+    // Get the color for the currency
     pub fn color(&self) -> Color {
         match self {
             CurrencyType::Energy => Color::Rgb { r: 255, g: 200, b: 100 }, // Golden

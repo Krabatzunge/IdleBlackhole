@@ -1,41 +1,40 @@
-/// Research tree system for technology upgrades
 use crate::data::currency::CurrencyType;
 use crate::state::big_number::BigNumber;
 use crate::state::static_state::{DEFY_RELATIVITY_CHANGE, EINSTEIN_WHO_CHANGE, RELATIVITY_EQUATION_CHANGE};
 use crossterm::style::Color;
 
-/// Icon pattern for visual representation (5x2 pixel grid)
+// Icon pattern for visual representation (5x2 pixel grid)
 pub type IconPattern = [[Option<Color>; 5]; 2];
 
-/// A research/technology node in the research tree
+// A research/technology node in the research tree
 #[derive(Clone, Debug)]
 pub struct ResearchNode {
-    /// Unique identifier for this research
+    // Unique identifier for this research
     pub id: String,
     
-    /// Display name
+    // Display name
     pub name: String,
     
-    /// Description of what this research does
+    // Description of what this research does
     pub description: String,
     
-    /// Icon pattern for visual representation (5x2 grid)
+    // Icon pattern for visual representation (5x2 grid)
     pub icon: IconPattern,
     
-    /// Cost to unlock this research
+    // Cost to unlock this research
     pub cost: BigNumber,
     
-    /// Currency type required
+    // Currency type required
     pub currency: CurrencyType,
     
-    /// Child research nodes (unlocked after this one)
-    /// These are the IDs of research nodes that depend on this one
+    // Child research nodes (unlocked after this one)
+    // These are the IDs of research nodes that depend on this one
     pub children: Vec<String>,
     
-    /// Whether this research has been unlocked
+    // Whether this research has been unlocked
     pub unlocked: bool,
     
-    /// Visual position in the tree (for UI layout)
+    // Visual position in the tree (for UI layout)
     pub position: (u16, u16), // (column, row)
 }
 
@@ -62,20 +61,20 @@ impl ResearchNode {
         }
     }
     
-    /// Add a child research that depends on this one
+    // Add a child research that depends on this one
     pub fn add_child(&mut self, child_id: impl Into<String>) {
         self.children.push(child_id.into());
     }
     
-    /// Check if this research can be unlocked (has enough currency)
+    // Check if this research can be unlocked (has enough currency)
     pub fn can_unlock(&self, available: &BigNumber) -> bool {
         !self.unlocked && available.can_afford(&self.cost)
     }
 }
 
-/// The complete research tree
+// The complete research tree
 pub struct ResearchTree {
-    /// All research nodes indexed by ID
+    // All research nodes indexed by ID
     pub nodes: std::collections::HashMap<String, ResearchNode>,
     
     /// Root research nodes (no prerequisites)
