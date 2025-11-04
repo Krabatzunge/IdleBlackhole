@@ -1,5 +1,5 @@
 use crate::{
-    data::{particle::PARTICLE_TIERS, ResearchTree}, state::{
+    data::{chemistry::create_initial_chemistry_tree, particle::PARTICLE_TIERS, ChemistryTree, ResearchTree}, state::{
         big_number::BigNumber,
         static_state::{DEFY_RELATIVITY_CHANGE, EINSTEIN_WHO_CHANGE, ENERGY_TO_MATTER_COST, ENERGY_TO_MATTER_SCALE, RELATIVITY_EQUATION_CHANGE, START_FEEDING_INTERVAL, WHITE_MATTER_ENERGY_THRESHOLD},
     }
@@ -32,13 +32,30 @@ pub struct GameState {
 
     //Research states
     pub research_tree: ResearchTree,
+
+    // Elements (chemistry system)
+    pub hydrogen: BigNumber,    // H
+    pub helium: BigNumber,      // He
+    pub carbon: BigNumber,      // C
+    pub nitrogen: BigNumber,    // N
+    pub oxygen: BigNumber,      // O
+    pub neon: BigNumber,        // Ne
+    pub magnesium: BigNumber,   // Mg
+    pub silicon: BigNumber,     // Si
+    pub sulfur: BigNumber,      // S
+    pub iron: BigNumber,        // Fe
+
+    // Chemistry crafting system
+    pub chemistry_tree: ChemistryTree,
+    pub active_recipe: Option<String>,  // ID of recipe being crafted
+    pub crafting_progress: f64,          // Progress in seconds
 }
 
 impl GameState {
     pub fn new() -> Self {
         Self {
-            energy: BigNumber::from_f64(1100000.0), // Start with enough for first particle
-            matter: BigNumber::zero(),
+            energy: BigNumber::from_f64(10.0), // Start with enough for first particle
+            matter: BigNumber::from_f64(0.0),
             particles_tier1: BigNumber::zero(),
             particles_tier2: BigNumber::zero(),
             particles_tier3: BigNumber::zero(),
@@ -52,6 +69,22 @@ impl GameState {
             blackhole_level: 0,
             blackhole_multiplier: 1.0,
             research_tree: crate::data::research::create_initial_research_tree(),
+            // Initialize elements with zero (for testing, give some starting amounts)
+            hydrogen: BigNumber::from_f64(100.0),
+            helium: BigNumber::from_f64(50.0),
+            carbon: BigNumber::from_f64(25.0),
+            nitrogen: BigNumber::from_f64(10.0),
+            oxygen: BigNumber::from_f64(30.0),
+            neon: BigNumber::from_f64(5.0),
+            magnesium: BigNumber::from_f64(3.0),
+            silicon: BigNumber::from_f64(8.0),
+            sulfur: BigNumber::from_f64(6.0),
+            iron: BigNumber::from_f64(12.0),
+            
+                        // Chemistry system
+            chemistry_tree: create_initial_chemistry_tree(),
+            active_recipe: Some("hydrogen_fusion".to_string()), // Set first recipe as active for testing
+            crafting_progress: 2.5, // Halfway through 5 second craft
         }
     }
 
@@ -292,6 +325,10 @@ impl GameState {
         let matter_count = (energy_value / (ENERGY_TO_MATTER_COST * ENERGY_TO_MATTER_SCALE))
             .sqrt()
             .floor();
+
+        if self.research_tree.is_unlocked("matter_production") {
+            return BigNumber::from_f64(matter_count * 2.0);
+        }
 
         BigNumber::from_f64(matter_count.max(0.0))
     }

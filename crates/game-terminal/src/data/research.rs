@@ -35,7 +35,7 @@ pub struct ResearchNode {
     pub unlocked: bool,
     
     // Visual position in the tree (for UI layout)
-    pub position: (u16, u16), // (column, row)
+    pub position: (i16, i16), // (column, row)
 }
 
 impl ResearchNode {
@@ -46,7 +46,7 @@ impl ResearchNode {
         icon: IconPattern,
         cost: f64,
         currency: CurrencyType,
-        position: (u16, u16),
+        position: (i16, i16),
     ) -> Self {
         Self {
             id: id.into(),
@@ -157,7 +157,7 @@ impl ResearchTree {
     }
     
     /// Get all nodes at a specific position (column, row)
-    pub fn get_nodes_at_position(&self, column: u16, row: u16) -> Vec<&ResearchNode> {
+    pub fn get_nodes_at_position(&self, column: i16, row: i16) -> Vec<&ResearchNode> {
         self.nodes
             .values()
             .filter(|node| node.position == (column, row))
@@ -165,7 +165,7 @@ impl ResearchTree {
     }
     
     /// Get the dimensions of the tree (max column, max row)
-    pub fn dimensions(&self) -> (u16, u16) {
+    pub fn dimensions(&self) -> (i16, i16) {
         let mut max_col = 0;
         let mut max_row = 0;
         
@@ -260,6 +260,22 @@ pub mod icons {
             [Some(color), None, Some(color), None, Some(color)],
         ]
     }
+
+    pub fn matter_production() -> IconPattern {
+        let color = Color::Rgb { r: 200, g: 150, b: 50 };
+        [
+            [Some(color), Some(color), None, Some(color), Some(color)],
+            [Some(color), None, None, None, Some(color)],
+        ]
+    }
+
+    pub fn chemistry_lab() -> IconPattern {
+        let color = Color::Rgb { r: 100, g: 200, b: 150 };
+        [
+            [None, Some(color), Some(color), Some(color), None],
+            [Some(color), None, Some(color), None, Some(color)],
+        ]
+    }
 }
 
 /// Create the initial research tree
@@ -279,6 +295,7 @@ pub fn create_initial_research_tree() -> ResearchTree {
     first_conversion.add_child("stable_matter_1");
     first_conversion.add_child("defy_relativity");
     first_conversion.add_child("white_matter");
+    first_conversion.add_child("matter_production");
     
     // Special Tree
     let white_matter = ResearchNode::new(
@@ -367,7 +384,30 @@ pub fn create_initial_research_tree() -> ResearchTree {
         CurrencyType::Matter,
         (0, 4),
     );
-    
+
+    // Matter production tree
+    let mut matter_production = ResearchNode::new(
+        "matter_production",
+        "Matter Production",
+        "Increase matter production from energy. + 100% matter production.",
+        icons::matter_production(),
+        500_000.0,
+        CurrencyType::Energy,
+        (-1, 0),
+    );
+    matter_production.add_child("chemistry_lab");
+
+    // Chemistry Lab unlock
+    let chemistry_lab = ResearchNode::new(
+        "chemistry_lab",
+        "Chemistry Lab",
+        "Unlock the Chemistry Lab. Combine elements and discover new reactions.",
+        icons::chemistry_lab(),
+        50.0,
+        CurrencyType::Matter,
+        (-1, 1),
+    );
+
     // Add all nodes to tree
     tree.add_node(first_conversion);
     tree.add_node(stable_matter_1);
@@ -378,6 +418,8 @@ pub fn create_initial_research_tree() -> ResearchTree {
     tree.add_node(ultimate_matter);
     tree.add_node(einstein_who);
     tree.add_node(white_matter);
+    tree.add_node(matter_production);
+    tree.add_node(chemistry_lab);
     
     // Mark root node
     tree.add_root("first_conversion");

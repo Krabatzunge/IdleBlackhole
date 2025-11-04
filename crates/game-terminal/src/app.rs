@@ -18,6 +18,7 @@ use crate::theme::CONTENT_BG;
 use crate::ui;
 use crate::ui::quit_dialog::render_quit_dialog;
 use crate::ui::research::ResearchTreeView;
+use crate::ui::chemistry::ChemistryView;
 use crate::view::{MenuItem, View};
 use crate::discord_presence::{DiscordState, get_discord_client_id};
 use crate::rendering::BufferedRenderer;
@@ -33,6 +34,7 @@ pub struct App {
     pub game_state: GameState,
     //pub research_tree: ResearchTree,
     pub research_view: ResearchTreeView,
+    pub chemistry_view: ChemistryView,
     last_update_time: std::time::Instant,
     session_start: std::time::Instant,
     discord: Option<DiscordState>,
@@ -50,6 +52,9 @@ impl App {
         
         let mut research_view = ResearchTreeView::new();
         research_view.initialize(&game_state.research_tree);
+        
+        let mut chemistry_view = ChemistryView::new();
+        chemistry_view.initialize(&game_state.chemistry_tree);
         
         // Initialize Discord Rich Presence
         let discord_client_id = get_discord_client_id();
@@ -93,6 +98,10 @@ impl App {
                     view: View::Research,
                 },
                 MenuItem {
+                    label: "Chemistry Lab",
+                    view: View::Chemistry,
+                },
+                MenuItem {
                     label: "Upgrades",
                     view: View::Upgrades,
                 },
@@ -106,6 +115,7 @@ impl App {
             rng,
             game_state,
             research_view,
+            chemistry_view,
             last_update_time: now,
             session_start: now,
             discord: discord_state,
@@ -189,6 +199,7 @@ impl App {
             tick,
             game_state,
             research_view,
+            &self.chemistry_view,
         )?;
         
         ui::status::render_status_bar(buffer, &layout, tick, session_duration)?;
@@ -218,6 +229,7 @@ impl App {
         tick: u64,
         game_state: &GameState,
         research_view: &mut ResearchTreeView,
+        chemistry_view: &ChemistryView,
     ) -> io::Result<()> {
         // Fill background first
         if layout.content_width > 0 {
@@ -250,6 +262,15 @@ impl App {
                     &game_state.research_tree,
                     research_view,
                     game_state,
+                )
+            }
+            View::Chemistry => {
+                ui::chemistry::render_chemistry_lab(
+                    buffer,
+                    click_handler,
+                    layout,
+                    game_state,
+                    chemistry_view,
                 )
             }
             View::Upgrades => {
@@ -316,29 +337,37 @@ impl App {
                             self.selected_index = self.menu_items.len() - 1;
                         }
                     }
-                    // Research Lab navigation - WASD
+                    // Research Lab & Chemistry Lab navigation - WASD
                     KeyCode::Char('w') | KeyCode::Char('W') => {
                         if self.current_view() == View::Research {
                             self.research_view.move_selection(&self.game_state.research_tree, ui::research::Direction::Up);
                             self.research_view.update_camera(&self.game_state.research_tree);
+                        } else if self.current_view() == View::Chemistry {
+                            self.chemistry_view.move_selection(&self.game_state.chemistry_tree, ui::chemistry::Direction::Up);
                         }
                     }
                     KeyCode::Char('a') | KeyCode::Char('A') => {
                         if self.current_view() == View::Research {
                             self.research_view.move_selection(&self.game_state.research_tree, ui::research::Direction::Left);
                             self.research_view.update_camera(&self.game_state.research_tree);
+                        } else if self.current_view() == View::Chemistry {
+                            self.chemistry_view.move_selection(&self.game_state.chemistry_tree, ui::chemistry::Direction::Left);
                         }
                     }
                     KeyCode::Char('s') | KeyCode::Char('S') => {
                         if self.current_view() == View::Research {
                             self.research_view.move_selection(&self.game_state.research_tree, ui::research::Direction::Down);
                             self.research_view.update_camera(&self.game_state.research_tree);
+                        } else if self.current_view() == View::Chemistry {
+                            self.chemistry_view.move_selection(&self.game_state.chemistry_tree, ui::chemistry::Direction::Down);
                         }
                     }
                     KeyCode::Char('d') | KeyCode::Char('D') => {
                         if self.current_view() == View::Research {
                             self.research_view.move_selection(&self.game_state.research_tree, ui::research::Direction::Right);
                             self.research_view.update_camera(&self.game_state.research_tree);
+                        } else if self.current_view() == View::Chemistry {
+                            self.chemistry_view.move_selection(&self.game_state.chemistry_tree, ui::chemistry::Direction::Right);
                         }
                     }
                     // Game interactions - buy particles by tier
@@ -419,9 +448,14 @@ impl App {
                         }
                     }
                     KeyCode::Char(' ') => {
+                        // Purchase research node or start crafting
                         if self.current_view() == View::Research {
                             if let Some(selected_id) = &self.research_view.selected_node_id.clone() {
                                 self.execute_unlock_current_research(&selected_id)?;
+                            }
+                        } else if self.current_view() == View::Chemistry {
+                            if let Some(selected_id) = &self.chemistry_view.selected_recipe_id.clone() {
+                                self.start_crafting_recipe(&selected_id);
                             }
                         }
                     }
@@ -495,6 +529,135 @@ impl App {
         Ok(())
     }
 
+    /// Start crafting a recipe if prerequisites are met and resources available
+    fn start_crafting_recipe(&mut self, recipe_id: &str) {
+        // Clone necessary data first to avoid borrow conflicts
+        let (element_costs, energy_cost, matter_cost) = {
+            if let Some(recipe) = self.game_state.chemistry_tree.recipes.get(recipe_id) {
+                // Check if already crafting something
+                if self.game_state.active_recipe.is_some() {
+                    return; // Can't start new recipe while one is in progress
+                }
+                
+                // Check prerequisites
+                if !recipe.prerequisites_met(&self.game_state.chemistry_tree) {
+                    return; // Prerequisites not met
+                }
+                
+                // Check if can afford
+                if !recipe.can_afford(&self.game_state) {
+                    return; // Not enough resources
+                }
+                
+                (recipe.element_costs.clone(), recipe.energy_cost.clone(), recipe.matter_cost.clone())
+            } else {
+                return;
+            }
+        };
+            
+        // Deduct resources
+        for (element_type, amount) in &element_costs {
+                let cost = crate::state::big_number::BigNumber::from_f64(*amount as f64);
+                match element_type {
+                    crate::data::element::ElementType::Hydrogen => {
+                        self.game_state.hydrogen = self.game_state.hydrogen.subtract(&cost);
+                    }
+                    crate::data::element::ElementType::Helium => {
+                        self.game_state.helium = self.game_state.helium.subtract(&cost);
+                    }
+                    crate::data::element::ElementType::Carbon => {
+                        self.game_state.carbon = self.game_state.carbon.subtract(&cost);
+                    }
+                    crate::data::element::ElementType::Nitrogen => {
+                        self.game_state.nitrogen = self.game_state.nitrogen.subtract(&cost);
+                    }
+                    crate::data::element::ElementType::Oxygen => {
+                        self.game_state.oxygen = self.game_state.oxygen.subtract(&cost);
+                    }
+                    crate::data::element::ElementType::Neon => {
+                        self.game_state.neon = self.game_state.neon.subtract(&cost);
+                    }
+                    crate::data::element::ElementType::Magnesium => {
+                        self.game_state.magnesium = self.game_state.magnesium.subtract(&cost);
+                    }
+                    crate::data::element::ElementType::Silicon => {
+                        self.game_state.silicon = self.game_state.silicon.subtract(&cost);
+                    }
+                    crate::data::element::ElementType::Sulfur => {
+                        self.game_state.sulfur = self.game_state.sulfur.subtract(&cost);
+                    }
+                    crate::data::element::ElementType::Iron => {
+                        self.game_state.iron = self.game_state.iron.subtract(&cost);
+                    }
+                }
+            }
+            
+        // Deduct energy and matter
+        self.game_state.energy = self.game_state.energy.subtract(&energy_cost);
+        self.game_state.spend_matter(&matter_cost);
+        
+        // Start crafting
+        self.game_state.active_recipe = Some(recipe_id.to_string());
+        self.game_state.crafting_progress = 0.0;
+    }
+    
+    /// Update crafting progress and complete recipes
+    fn update_crafting_progress(&mut self, delta: f64) {
+        if let Some(active_recipe_id) = &self.game_state.active_recipe.clone() {
+            if let Some(recipe) = self.game_state.chemistry_tree.recipes.get(active_recipe_id) {
+                // Increment progress
+                self.game_state.crafting_progress += delta;
+                
+                // Check if complete
+                if self.game_state.crafting_progress >= recipe.craft_time {
+                    // Award output
+                    let output_amount = crate::state::big_number::BigNumber::from_f64(recipe.output_amount as f64);
+                    match recipe.output {
+                        crate::data::element::ElementType::Hydrogen => {
+                            self.game_state.hydrogen = self.game_state.hydrogen.add(&output_amount);
+                        }
+                        crate::data::element::ElementType::Helium => {
+                            self.game_state.helium = self.game_state.helium.add(&output_amount);
+                        }
+                        crate::data::element::ElementType::Carbon => {
+                            self.game_state.carbon = self.game_state.carbon.add(&output_amount);
+                        }
+                        crate::data::element::ElementType::Nitrogen => {
+                            self.game_state.nitrogen = self.game_state.nitrogen.add(&output_amount);
+                        }
+                        crate::data::element::ElementType::Oxygen => {
+                            self.game_state.oxygen = self.game_state.oxygen.add(&output_amount);
+                        }
+                        crate::data::element::ElementType::Neon => {
+                            self.game_state.neon = self.game_state.neon.add(&output_amount);
+                        }
+                        crate::data::element::ElementType::Magnesium => {
+                            self.game_state.magnesium = self.game_state.magnesium.add(&output_amount);
+                        }
+                        crate::data::element::ElementType::Silicon => {
+                            self.game_state.silicon = self.game_state.silicon.add(&output_amount);
+                        }
+                        crate::data::element::ElementType::Sulfur => {
+                            self.game_state.sulfur = self.game_state.sulfur.add(&output_amount);
+                        }
+                        crate::data::element::ElementType::Iron => {
+                            self.game_state.iron = self.game_state.iron.add(&output_amount);
+                        }
+                    }
+                    
+                    // Mark recipe as unlocked
+                    if let Some(recipe_mut) = self.game_state.chemistry_tree.recipes.get_mut(active_recipe_id) {
+                        recipe_mut.unlocked = true;
+                    }
+                    
+                    // Clear active recipe
+                    self.game_state.active_recipe = None;
+                    self.game_state.crafting_progress = 0.0;
+                }
+            }
+        }
+    }
+
     fn execute_unlock_current_research(&mut self, node_id: &str) -> io::Result<()> {
         if self.current_view() == View::Research {
             if let Some(node) = self.game_state.research_tree.get_node(node_id) {
@@ -542,6 +705,9 @@ impl App {
         self.last_update_time = now;
         
         self.game_state.update_feeding(delta);
+        
+        // Update chemistry crafting progress
+        self.update_crafting_progress(delta);
         
         // Update Discord Rich Presence every 2 seconds
         if now.duration_since(self.last_discord_update).as_secs_f64() >= 2.0 {

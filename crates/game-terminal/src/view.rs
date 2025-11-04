@@ -2,6 +2,7 @@
 pub enum View {
     BlackHole,
     Research,
+    Chemistry,
     Upgrades,
     GalaxyMap,
 }
