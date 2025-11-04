@@ -19,7 +19,7 @@ use crate::ui;
 use crate::ui::quit_dialog::render_quit_dialog;
 use crate::ui::research::ResearchTreeView;
 use crate::view::{MenuItem, View};
-use crate::discord_presence::DiscordState;
+use crate::discord_presence::{DiscordState, get_discord_client_id};
 use crate::rendering::BufferedRenderer;
 use crate::rendering::FrameBuffer;
 
@@ -53,11 +53,11 @@ impl App {
         research_view.initialize(&game_state.research_tree);
         
         // Initialize Discord Rich Presence
-        let discord_client_id = "1428758738759848066";
+        let discord_client_id = get_discord_client_id();
         let mut discord = DiscordState::new();
-        
+
         // Try to connect and set initial presence
-        let discord_state = match discord.connect(discord_client_id) {
+        let discord_state = match discord.connect(&discord_client_id) {
             Ok(_) => {
                 // Set initial presence
                 let _ = discord.update_presence(
